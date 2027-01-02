@@ -55,7 +55,7 @@ internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday
                         .flatMap { it.points }.filter { it.unit == null || it.unit.startsWith("h", ignoreCase = true) }
                     dates.map { d ->
                         val key = d.year * 10000 + d.monthValue * 100 + d.dayOfMonth
-                        GoalWeek.sleepMinutes(HealthConnectSync.day(ctx, key.toString(), uid).sleepMin, written.filter { it.dayKey == key }.maxByOrNull { it.atMillis }?.value)
+                        com.familyhub.app.health.PhoneSleepStore.entered(ctx, uid, key.toString())?.toLong() ?: GoalWeek.sleepMinutes(HealthConnectSync.day(ctx, key.toString(), uid).sleepMin, written.filter { it.dayKey == key }.maxByOrNull { it.atMillis }?.value)
                             ?: com.familyhub.app.health.PhoneSleepStore.minutes(ctx, uid, key.toString())?.toLong()
                     }
                 }

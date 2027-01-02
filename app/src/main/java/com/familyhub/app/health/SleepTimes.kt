@@ -13,8 +13,8 @@ object SleepTimes {
     /** A shorter sleep is a nap and does not stand for the night. */
     const val MAIN_MS = 3 * 60 * 60_000L
 
-    /** [date] is the day it ended on; [start] and [end] are minutes of the day, 0..1439. [phone]: estimated from phone use and agreed to. */
-    data class Night(val date: LocalDate, val start: Int, val end: Int, val phone: Boolean = false, val stages: SleepStages? = null)
+    /** [date] is the day it ended on; [start] and [end] are minutes of the day, 0..1439. [phone]: estimated from phone use and agreed to. [own]: entered by the person. */
+    data class Night(val date: LocalDate, val start: Int, val end: Int, val phone: Boolean = false, val stages: SleepStages? = null, val own: Boolean = false)
     data class Times(val usual: Int, val earliest: Int, val latest: Int) { val spread: Int get() = Math.floorMod(latest - earliest, 1440) }
     data class Summary(val nights: List<Night>, val start: Times?, val end: Times?)
 
@@ -30,8 +30,11 @@ object SleepTimes {
         return Times(order[(order.size - 1) / 2], order.first(), order.last())
     }
 
-    /** What a watch or sleep app recorded wins; the nights from phone use only fill the other days. */
-    fun joined(recorded: List<Night>, phone: List<Night>): List<Night> = recorded + phone.filter { p -> recorded.none { it.date == p.date } }
+    /** What the person entered wins, then what a watch or sleep app recorded; the nights from phone use only fill the other days. */
+    fun joined(recorded: List<Night>, phone: List<Night>): List<Night> {
+        val own = phone.filter { it.own }
+        return recorded.filter { r -> own.none { it.date == r.date } } + own + phone.filter { p -> !p.own && recorded.none { it.date == p.date } }
+    }
 
     fun summary(nights: List<Night>): Summary = nights.filter { it.start in 0..1439 && it.end in 0..1439 }.sortedByDescending { it.date }.let { n ->
         if (n.size < ENOUGH) Summary(n, null, null) else Summary(n, around(n.map { it.start }), around(n.map { it.end })) }

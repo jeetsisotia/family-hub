@@ -3256,6 +3256,27 @@ def sleep_times(c):
         set_zone(had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
 
 
+def add_sleep(c):
+    """Sleep entered by hand for yesterday, without step counting or a watch: kept on the phone only, shown, and removed again."""
+    name = f"shared_prefs/phone_sleep_{UID}.xml"; kept = lambda: adb("shell", "run-as", PKG, "cat", name)
+    adb("shell", "am", "force-stop", PKG); before = kept(); adb("shell", "run-as", PKG, "rm", "-f", name)
+    rows = len(c.db("items"))
+    try:
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Add sleep", swipes=25, wait=2); c.tap("Day before", exact=True, wait=1)
+        c.expect("Fell asleep: 23:00"); c.expect("Woke up: 07:00"); c.expect("8 h"); c.snap("add sleep"); c.tap("Save", exact=True, wait=2)
+        if "own" not in kept() or len(c.db("items")) != rows: raise Fail(f"not kept on the phone only: {kept()}")
+        c.tap_scrolling("Show the days", swipes=4, wait=2); s, hits = c.find_scrolling(r".*23:00 to 07:00, entered by you", swipes=4)
+        if not hits: raise Fail("the entered sleep is not in the list", s)
+        c.expect("1 entered by you."); c.snap("sleep entered"); c.step("entered for yesterday and shown as entered by the person")
+        c.tap(next(n["text"] for n in s.nodes if "entered by you" in (n["text"] or "") and "23:00" in n["text"]), exact=True, wait=2); c.expect("Change sleep"); c.tap("Remove this sleep", exact=True, wait=2)
+        if "own" in kept(): raise Fail("the removed sleep is still kept")
+        c.expect("No sleep with times yet."); c.step("opened from the list and removed")
+    finally:
+        adb("shell", "am", "force-stop", PKG)
+        if before.lstrip().startswith("<?xml"): adb("shell", f"echo {base64.b64encode(before.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'cat > {name}'")
+        else: adb("shell", "run-as", PKG, "rm", "-f", name)
+
+
 def phone_sleep(c):
     """Sleep from phone use: asked about and not saved by itself, saved after Yes, only on the phone; real unlocking is noted."""
     import datetime, zoneinfo
@@ -3701,6 +3722,7 @@ FIXTURES = [
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_sleep_times", "Health", sleep_times),
     ("fixture_phone_sleep", "Health", phone_sleep),
+    ("fixture_add_sleep", "Health", add_sleep),
     ("fixture_drinks", "Health", drinks),
     ("fixture_emoji_keyboard", "Family", emoji_keyboard),
     ("fixture_achievements", "Health", achievements),
