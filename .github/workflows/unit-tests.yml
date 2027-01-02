@@ -191,6 +191,8 @@ jobs:
           run "Fuel, mileage and running cost (FuelLogTest)" $W/fuel.jar
           (kotlinc $A/core/platform/RecordTemplates.kt tools/family-test/RecordTemplatesTest.kt -include-runtime -d $W/templates.jar 2>&1 | grep -v warning || true)
           run "Form templates on the phone (RecordTemplatesTest)" $W/templates.jar
+          (kotlinc $A/ui/browser/Articles.kt tools/family-test/ArticlesTest.kt -include-runtime -d $W/articles.jar 2>&1 | grep -v warning || true)
+          run "Saved articles and the reader view (ArticlesTest)" $W/articles.jar
           (kotlinc $A/core/platform/FocusTimer.kt tools/planner-test/FocusTimerTest.kt -include-runtime -d $W/focus.jar 2>&1 | grep -v warning || true)
           run "Focus timer (FocusTimerTest)" $W/focus.jar
           kotlinc "$A/family/OccasionProjection.kt" tools/occasion-test/OccasionProjectionTest.kt -include-runtime -d "$W/occasion.jar"
