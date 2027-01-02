@@ -2549,6 +2549,21 @@ def journal(c):
         wipe(); [c.rest("DELETE", f"users/{UID}/deleted/{x['_id']}") for x in c.db_path(f"users/{UID}/deleted") if "journal_" in x["_id"]]
 
 
+def utility_bills(c):
+    """Two payments to one biller: the last one beside the one before, and the list of all of them. Nothing is written."""
+    now = int(time.time() * 1000); day = 86_400_000; ids = {"qa_util_a": (1, 1840.5), "qa_util_b": (32, 1500.25)}
+    try:
+        for i, (back, inr) in ids.items():
+            if c.rest("PATCH", f"families/{FAMILY}/expenses/{i}", {"type": "BILL", "title": "QAPOWER", "category": "Utilities", "amountInr": inr, "isPaid": True, "dateMillis": now - back * day,
+                                                                   "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now}) != 200:
+                raise Fail("harness: could not seed the bills")
+        c.launch("recurring", extra=AUTH + LIVE_MODULES); c.expect("Utility bills"); c.expect("₹340.25 more than the one before"); c.snap("utility bills")
+        c.tap("QAPOWER", exact=True, wait=2); c.expect("Last 12 months: ₹3,340.75"); c.snap("one biller")
+        c.step("the last bill beside the one before, and the sum of the year")
+    finally:
+        for i in ids: c.rest("DELETE", f"families/{FAMILY}/expenses/{i}")
+
+
 def repeat_edit(c):
     """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
     import datetime
@@ -3640,6 +3655,7 @@ FIXTURES = [
     ("fixture_meal_again", "Health", meal_again),
     ("fixture_tick_lists", "Daily life", tick_lists),
     ("fixture_journal", "Daily life", journal),
+    ("fixture_utility_bills", "Money", utility_bills),
     ("fixture_bmi_history", "Health", bmi_history),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),

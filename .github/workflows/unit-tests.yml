@@ -183,6 +183,8 @@ jobs:
           run "Tick lists for packing and the steps of a task (TickListTest)" $W/ticklist.jar
           (kotlinc $A/family/Journal.kt tools/family-test/JournalTest.kt -include-runtime -d $W/journal.jar 2>&1 | grep -v warning || true)
           run "The own journal stays private (JournalTest)" $W/journal.jar
+          (kotlinc $A/money/UtilityBills.kt $A/money/RecurringFinder.kt $A/money/Ledger.kt tools/family-test/UtilityBillsTest.kt -include-runtime -d $W/utility.jar 2>&1 | grep -v warning || true)
+          run "Utility bills beside earlier ones (UtilityBillsTest)" $W/utility.jar
           (kotlinc $A/family/FuelLog.kt $A/family/Phase2Logic.kt tools/family-test/FuelLogTest.kt -include-runtime -d $W/fuel.jar 2>&1 | grep -v warning || true)
           run "Fuel, mileage and running cost (FuelLogTest)" $W/fuel.jar
           (kotlinc $A/core/platform/RecordTemplates.kt tools/family-test/RecordTemplatesTest.kt -include-runtime -d $W/templates.jar 2>&1 | grep -v warning || true)
