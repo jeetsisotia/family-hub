@@ -130,6 +130,7 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
     var askGoal by remember { mutableStateOf(false) }
 
     val articles = remember(env.uid) { ArticleStore(ctx, env.uid) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val scope = rememberCoroutineScope()
     /** The page as plain text, and whether its tab was private. */
     var reading by remember { mutableStateOf<Pair<Articles.Article, Boolean>?>(null) }
@@ -198,7 +199,8 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
                 }
                 OutlinedTextField(
                     value = if (editing) address else displayUrl(tab.url),
-                    onValueChange = { address = it },
+                    // Typing always counts as editing, also when the field never lost its focus after the last address.
+                    onValueChange = { address = it; editing = true },
                     modifier = Modifier.weight(1f).onFocusChanged { editing = it.isFocused; if (it.isFocused) address = tab.url },
                     singleLine = true,
                     placeholder = { Text("Search or type a web address") },
@@ -209,7 +211,7 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
                         )
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { load(tab, address); editing = false }),
+                    keyboardActions = KeyboardActions(onGo = { load(tab, address); focus.clearFocus(); editing = false }),
                     shape = RoundedCornerShape(24.dp)
                 )
                 IconButton(onClick = { if (tab.progress in 1..99) tab.view?.stopLoading() else tab.view?.reload() }) {

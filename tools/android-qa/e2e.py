@@ -2718,7 +2718,7 @@ def saved_articles(c):
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()
     def go(path):
         url = f"http://10.0.2.2:8123/{path}"
-        for attempt in range(3):      # a page that is still loading may take the field away while it is typed in
+        for _ in range(1):      # no second try: the address field once ignored typing after the first address
             time.sleep(4); s = c.screen(); box = [n for n in s.nodes if n["cls"] == "EditText"]
             if not box:
                 raise Fail("no address field", s)
@@ -2753,7 +2753,7 @@ def saved_articles(c):
         c.tap("Mark as read", exact=True, wait=2); c.expect("10.0.2.2 · read", wait=5); c.tap("QA article", exact=True, wait=2)
         c.tap("Remove", exact=True, wait=1); c.tap("Tap again to remove it", exact=True, wait=2); c.expect("Nothing yet.", wait=5); c.step("removed after a second tap")
         srv = http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()
-        c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); go("b"); menu("Save to read later"); menu("Saved articles"); c.expect("Nothing yet.", wait=5); c.step("a page without text is not kept")
+        c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); go("a"); go("b"); menu("Save to read later"); menu("Saved articles"); c.expect("Nothing yet.", wait=5); c.step("a page without text is not kept")
         adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1); menu("New private tab"); go("a"); c.tap("Browser menu", exact=True, wait=1); s, hits = c.find_scrolling("Save to read later", swipes=3)
         if hits:
             raise Fail("a private tab offers to save", s)
