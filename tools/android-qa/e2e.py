@@ -2731,6 +2731,12 @@ def saved_articles(c):
         for t in ("QA menu link", "QA form text", "QA typed", "QA footer"):
             if s.has(t):
                 raise Fail(f"'{t}' is not part of the article", s)
+    # The emulator's old WebView cannot wipe an earlier account's web data, so the app rightly keeps the browser shut for a "new" account.
+    # This emulator never had another one: after the first sign-in the test person is noted as the owner, as on a phone in daily use.
+    import hashlib
+    c.launch("browser", extra=AUTH); adb("shell", "am", "force-stop", PKG)
+    mark = f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"sha256_uid\">{hashlib.sha256(UID.encode()).hexdigest()}</string></map>"
+    adb("shell", f"run-as {PKG} sh -c 'echo {base64.b64encode(mark.encode()).decode()} | base64 -d > shared_prefs/browser_session_owner.xml'")
     try:
         c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); go("a"); menu("Reader view"); c.expect("QA paragraph 1.", wait=8); clean(c.snap("reader"))
         c.tap("Save for later", exact=True, wait=3); c.step("shown as clean text and kept")
