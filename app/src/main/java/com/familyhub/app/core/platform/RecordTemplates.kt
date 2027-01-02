@@ -29,7 +29,7 @@ object RecordTemplates {
             val typed = numbers[f.key]?.trim()
             val v: Any? = if (typed != null) typed else draft[f.key]
             when (v) {
-                is String -> if (v.isNotBlank()) out[f.key] = v.take(MAX_TEXT)
+                is String -> if (v.isNotBlank()) out[f.key] = v
                 is Boolean -> if (v) out[f.key] = true
             }
         }
@@ -43,6 +43,7 @@ object RecordTemplates {
         route == "notes" && values["category"] == CODES -> "Passwords and codes are not kept as a template."
         route == "notes" && values["category"] == JOURNAL -> "Journal entries are not kept as a template."
         values.isEmpty() -> "Fill in something first."
+        values.values.any { it is String && it.length > MAX_TEXT } -> "This text is too long for a template. At most $MAX_TEXT characters."
         all.any { it.route == route && it.name.equals(name.trim(), ignoreCase = true) } -> "You already have a template with this name."
         all.count { it.route == route } >= MAX_PER_LIST -> "You have $MAX_PER_LIST templates here. Remove one first."
         else -> null

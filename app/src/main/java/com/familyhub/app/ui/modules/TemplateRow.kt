@@ -121,7 +121,9 @@ internal fun TemplateKeeper(def: ModuleDef, uid: String, draft: Map<String, Any?
                 // A field that is hidden right now is not kept: the person cannot see what it holds.
                 val shown = def.fields.filter { it.showIf?.invoke(draft) != false }.map { it.key }.toSet()
                 val numbers = def.fields.filter { it.type == FieldType.NUMBER }.associate { it.key to nums[it.key].orEmpty() }
+                // The next trip starts with nothing packed.
                 val values = RecordTemplates.keepable(templateFields(def).filter { it.key in shown }, draft, numbers)
+                    .mapValues { (k, v) -> if (k == "packingNotes" && v is String) com.familyhub.app.family.TickList.fresh(v) else v }
                 val all = store.read()
                 val no = RecordTemplates.refusal(def.route, name, values, all)
                 val made = RecordTemplates.Template(java.util.UUID.randomUUID().toString(), def.route, name.trim(), draft["visibility"] == VIS_PRIVATE, values)

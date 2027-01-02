@@ -19,6 +19,7 @@ fun main() {
     check("an ordinary note is fine", T.refusal("notes", "Recipe", mapOf("title" to "Dal", "category" to "Recipe"), emptyList()) == null)
     check("needs a name", T.refusal("chores", " ", v, emptyList()) != null)
     check("needs content", T.refusal("chores", "A", emptyMap(), emptyList()) != null)
+    check("a long text is refused, never cut", T.refusal("notes", "A", mapOf("notes" to "x".repeat(4001)), emptyList()) != null && T.keepable(listOf(T.Field("notes", true)), mapOf("notes" to "x".repeat(4001)), emptyMap())["notes"].toString().length == 4001)
 
     val a = T.Template("1", "reminders", "Maid", true, v)
     check("same name in the same list is refused", T.refusal("reminders", " maid ", v, listOf(a)) != null)

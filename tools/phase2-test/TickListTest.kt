@@ -23,5 +23,6 @@ fun main() {
     check("gone meanwhile", TickList.apply(first, Tick(i[0], true)) == null && TickList.apply(first, Remove(i[0])) == null)
     check("the same words twice: the nearest", TickList.apply("Socks\nA\nSocks", Tick(Item(2, "Socks", false), true)) == "Socks\nA\n[x] Socks")
     check("full", TickList.apply((1..200).joinToString("\n") { "a$it" }, Add("b")) == null)
+    check("for the next trip nothing is packed", TickList.fresh(list) == "Passport\nCharger\nShoes\nTowel\nSocks" && TickList.fresh(" ") == "")
     println("TickList: $n checks, $bad failures"); if (bad > 0) kotlin.system.exitProcess(1); println("ALL PASSED")
 }

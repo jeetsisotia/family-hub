@@ -23,6 +23,8 @@ object TickList {
 
     fun items(list: String): List<Item> = list.lines().mapIndexedNotNull(::read)
     fun clean(typed: String): String = typed.replace(Regex("[\\s\\p{Cntrl}]+"), " ").trim().let { t -> MARK.find(t)?.let { t.substring(it.range.last + 1) } ?: t }.take(MAX_TEXT).trim()
+    /** The same list with nothing done yet, for the next time. */
+    fun fresh(list: String): String = items(list).joinToString("\n") { it.text }
     /** "2 of 5", or "" for an empty list. */
     fun count(list: String): String = items(list).let { l -> if (l.isEmpty()) "" else "${l.count { it.done }} of ${l.size}" }
 
