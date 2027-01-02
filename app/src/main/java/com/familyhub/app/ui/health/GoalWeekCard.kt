@@ -49,15 +49,18 @@ internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday
             WeekRow("Steps", GoalWeek(stepGoal.toLong(), steps), dates)
             earlier?.let { WeekRow("Water", GoalWeek(waterGoal.toLong(), it + waterToday.toLong().takeIf { n -> n > 0 }), dates) }
             if (sleepGoal != null) {
-                val sleep = remember(uid, dates, revision, vitals) {
+                val sleepChanges by com.familyhub.app.health.PhoneSleepStore.changes.collectAsState()
+                val sleep = remember(uid, dates, revision, vitals, sleepChanges) {
                     val written = VitalsTrend.series(vitals, now, java.util.TimeZone.getTimeZone(zone)).filter { it.kind.equals("Sleep (hours)", ignoreCase = true) }
                         .flatMap { it.points }.filter { it.unit == null || it.unit.startsWith("h", ignoreCase = true) }
                     dates.map { d ->
                         val key = d.year * 10000 + d.monthValue * 100 + d.dayOfMonth
                         GoalWeek.sleepMinutes(HealthConnectSync.day(ctx, key.toString(), uid).sleepMin, written.filter { it.dayKey == key }.maxByOrNull { it.atMillis }?.value)
+                            ?: com.familyhub.app.health.PhoneSleepStore.minutes(ctx, uid, key.toString())?.toLong()
                     }
                 }
                 WeekRow("Sleep", GoalWeek(sleepGoal * 60L, sleep), dates)
+                com.familyhub.app.health.SleepStages.besideGoal(sleepGoal * 60, sleep)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             if (activeGoal != null) Text("Active minutes: $activeMinutes of $activeGoal in these days", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             if (incomplete) Text("Water from other devices could not be read now.", style = MaterialTheme.typography.labelSmall)

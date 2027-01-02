@@ -170,6 +170,10 @@ object StepTracker {
     fun exerciseGoal(ctx: Context): Int? = currentPrefs(ctx)?.getInt("exerciseGoalMinutes", 0)?.takeIf { it > 0 }
     fun setExerciseGoal(ctx: Context, minutes: Int?) { currentPrefs(ctx)?.edit()?.putInt("exerciseGoalMinutes", minutes ?: 0)?.apply() }
 
+    /** Own targets a day in grams: protein, carbs, fat; null = none. */
+    fun macroGoals(ctx: Context): List<Int?> = currentPrefs(ctx).let { p -> Macros.KEYS.map { k -> p?.getInt("goal_$k", 0)?.takeIf { it > 0 } } }
+    fun setMacroGoals(ctx: Context, grams: List<Int?>) { currentPrefs(ctx)?.edit()?.apply { Macros.KEYS.forEachIndexed { i, k -> putInt("goal_$k", grams.getOrNull(i) ?: 0) } }?.apply() }
+
     fun showInBar(ctx: Context): Boolean = currentPrefs(ctx)?.getBoolean(KEY_IN_BAR, false) == true
     fun setShowInBar(ctx: Context, on: Boolean) {
         currentPrefs(ctx)?.edit()?.putBoolean(KEY_IN_BAR, on)?.apply()

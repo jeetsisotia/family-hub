@@ -2385,13 +2385,22 @@ def food_barcode(c):
         if mine():
             raise Fail("saved before Add was tapped")
         per100 = next((int(m.group(1)) for n in c.screen().nodes for m in [re.match(r"(\d+) kcal in 100", n["text"] or "")] if m), None)
-        c.fill("How much you ate (g or ml)", "200"); c.snap("amount"); c.tap("Add to diary", exact=True, wait=3)
+        c.fill("How much you ate (g or ml)", "200"); c.snap("amount")
+        shown = next((n["text"] for n in c.screen().nodes if (n["text"] or "").startswith("In what you ate:")), ""); c.tap("Add to diary", exact=True, wait=3)
         wait_until(lambda: len(mine()) == 1, 20, "the food was not saved exactly once", c)
         d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'meal', 'kcal', 'notes', '_scope')})} (screen: {per100} kcal in 100)")
         if d["_scope"] != "private" or not d.get("title"):
             raise Fail("the entry is not private, or has no name")
         if per100 is not None and abs(float(d.get("kcal") or -10) - per100 * 2) > 2:
             raise Fail(f"the calories are not those of 200: {d.get('kcal')} for {per100} in 100")
+        # What the box showed for the amount eaten is what the meal keeps.
+        keep = {"Protein": d.get("proteinG"), "carbs": d.get("carbsG"), "fat": d.get("fatG")}; c.step(f"saved values: {keep}; shown: {shown}")
+        if not shown:
+            c.step("NOT CHECKED: the database gave no protein, carbs or fat for this product now")
+        for name, grams in re.findall(r"(Protein|carbs|fat) ([0-9.]+) g", shown, re.I):
+            key = next(k for k in keep if k.lower() == name.lower())
+            if keep[key] is None or abs(float(keep[key]) - float(grams)) > 0.05:
+                raise Fail(f"{name} was shown as {grams} g and saved as {keep[key]}")
     finally:
         adb("shell", "settings", "put", "system", "user_rotation", "0")
         wipe()
@@ -2414,6 +2423,75 @@ def food_by_hand(c):
             raise Fail("the entry is not private, or not what was typed")
     finally:
         wipe()
+
+
+def macros(c):
+    """Protein, carbs and fat of today's meals: unknown is said and not counted as zero; typed for one meal, beside an own target."""
+    now = int(time.time() * 1000); rows = {"qa_macro_a": ("QA dal", {"proteinG": 12.5, "carbsG": 40, "fatG": 3}), "qa_macro_b": ("QA roti", {})}
+    path = lambda i: f"users/{UID}/items/{i}"
+    row = lambda i: next((d for d in c.db("items", "private") if d["_id"] == i), {})
+    try:
+        for i, (title, more) in rows.items():
+            if c.rest("PATCH", path(i), {"type": "food", "title": title, "meal": "Lunch", "kcal": 200, "kcalText": "200 kcal", "dateMillis": now, "memberUid": UID, "visibility": "Only me",
+                                         "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now, **more}) != 200:
+                raise Fail("harness: could not seed the meals")
+        c.launch("food", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("Protein: 12.5 g, not known for 1 meal", swipes=6)
+        if not hits:
+            raise Fail("the protein of today is not shown, or the unknown meal is not named", s)
+        c.tap("Show the meals", exact=True, wait=2); c.tap_scrolling("Values of QA roti", swipes=4, wait=2)
+        c.fill("Protein (g)", "6"); c.fill("Carbs (g)", "30"); c.tap("Save", exact=True, wait=3)
+        wait_until(lambda: float(row("qa_macro_b").get("proteinG") or 0) == 6, 20, "the typed protein was not saved", c)
+        d = row("qa_macro_b")
+        if float(d.get("carbsG") or 0) != 30 or d.get("fatG") is not None or float(d.get("kcal") or 0) != 200 or d.get("title") != "QA roti":
+            raise Fail(f"saved something else, or changed the meal: {d}")
+        c.expect("Protein: 18.5 g"); c.expect("Fat: 3 g, not known for 1 meal"); c.step("typed for one meal; the fat left empty stays unknown")
+        c.tap("My targets", exact=True, wait=2); c.fill("Protein (g)", "60"); c.tap("Save", exact=True, wait=2)
+        c.expect("Protein: 18.5 g of 60 g"); c.snap("macros"); c.step("beside the own target")
+        c.tap("My targets", exact=True, wait=2); c.fill("Protein (g)", "", clear=True); c.tap("Save", exact=True, wait=2)
+    finally:
+        for i in rows: c.rest("DELETE", path(i))
+
+
+def meal_again(c):
+    """An earlier meal added again: one new private entry of today with the same values; the old one stays as it was."""
+    now = int(time.time() * 1000); old = now - 5 * 86_400_000
+    mine = lambda: [d for d in c.db("items") if d.get("title") == "QA khichdi"]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        if c.rest("PATCH", f"users/{UID}/items/qa_again", {"type": "food", "title": "QA khichdi", "meal": "Dinner", "kcal": 310, "kcalText": "310 kcal", "proteinG": 11.5, "dateMillis": old, "memberUid": UID,
+                                                          "visibility": "Only me", "isDeleted": False, "createdByUid": UID, "createdAt": old, "updatedAt": old}) != 200:
+            raise Fail("harness: could not seed the meal")
+        c.launch("food", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Add an earlier meal again", swipes=4, wait=2); c.fill("Search your meals", "khichdi"); c.snap("earlier meals")
+        c.tap("Add QA khichdi again", exact=True, wait=3); wait_until(lambda: len(mine()) == 2, 20, "the meal was not added exactly once", c)
+        new = next(d for d in mine() if d["_id"] != "qa_again"); first = next(d for d in mine() if d["_id"] == "qa_again")
+        if new["_scope"] != "private" or float(new.get("kcal") or 0) != 310 or float(new.get("proteinG") or 0) != 11.5 or new.get("meal") != "Dinner" or new.get("kcalText") != "310 kcal" or abs(int(new["dateMillis"]) - now) > 86_400_000:
+            raise Fail(f"the new entry is not the same meal of today, or not private: {new}")
+        if int(first["dateMillis"]) != old:
+            raise Fail("the earlier meal was changed")
+        c.step("one new private entry of today with the same values; the earlier one is unchanged")
+    finally:
+        wipe()
+
+
+def bmi_history(c):
+    """BMI over time from the noted weights and the height in the profile: the last weight of each month, with the numbers only."""
+    now = int(time.time() * 1000); day = 86_400_000; ids = ("qa_bmi_old", "qa_bmi_new")   # the sample profile of the test screen is 165 cm tall
+    try:
+        for i, back, kg in ((ids[0], 70, "80"), (ids[1], 1, "72")):
+            if c.rest("PATCH", f"users/{UID}/items/{i}", {"type": "vital", "kind": "Weight (kg)", "value": kg, "dateMillis": now - back * day, "memberUid": UID, "visibility": "Only me",
+                                                         "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now}) != 200:
+                raise Fail("harness: could not seed the weights")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("BMI over time", swipes=30, wait=2)
+        c.expect("The last weight of each month"); s = c.snap("bmi history"); texts = [n["text"] or "" for n in s.nodes]
+        lines = [t for t in texts if ": BMI " in t]
+        if len(lines) != 2 or not lines[0].endswith(": BMI 26.4, 72.0 kg") or not lines[1].endswith(": BMI 29.4, 80.0 kg"):
+            raise Fail(f"not the two months with their values, newest first: {lines}", s)
+        if any(re.search(r"overweight|obese|underweight|healthy|normal", t, re.I) for t in texts):
+            raise Fail("the page judges the number", s)
+        c.step("two months with their values, newest first, and no judgement")
+    finally:
+        for i in ids: c.rest("DELETE", f"users/{UID}/items/{i}")
 
 
 def repeat_edit(c):
@@ -3024,8 +3102,8 @@ def sleep_times(c):
         d = today - datetime.timedelta(days=back)
         return int(datetime.datetime(d.year, d.month, d.day, h, m, tzinfo=tz).timestamp() * 1000)
     key = lambda back: (today - datetime.timedelta(days=back)).strftime("%Y%m%d")
-    nights = {key(1): {"sleep": 400, "bed": at(2, 23, 30), "wake": at(1, 6, 30)}, key(2): {"sleep": 400, "bed": at(3, 23, 50), "wake": at(2, 6, 45)},
-              key(3): {"sleep": 380, "bed": at(3, 0, 10), "wake": at(3, 7, 0)}, key(4): {"sleep": 390}}
+    nights = {key(1): {"sleep": 400, "bed": at(2, 23, 30), "wake": at(1, 6, 30), "stages": "80;220;90;10;0"}, key(2): {"sleep": 400, "bed": at(3, 23, 50), "wake": at(2, 6, 45), "stages": "70;220;90;20;0"},
+              key(3): {"sleep": 380, "bed": at(3, 0, 10), "wake": at(3, 7, 0), "stages": "60;220;90;30;0"}, key(4): {"sleep": 390}}
     try:
         put("<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"hcDaily\">" + json.dumps(nights).replace('"', "&quot;") + "</string></map>")
         if "hcDaily" not in adb("shell", "run-as", PKG, "cat", name):
@@ -3036,13 +3114,94 @@ def sleep_times(c):
             raise Fail("the sleep times are not shown", s)
         c.tap_scrolling("Show the days", swipes=6, wait=2)
         c.expect("Start: usually about 23:50, between 23:30 and 00:10 (40 min apart)"); c.expect("End: usually about 06:45, between 06:30 and 07:00 (30 min apart)")
-        c.expect("23:30 to 06:30")
-        if not c.find_scrolling(r".*Recorded on 3 of 14 days\.", swipes=3)[1]: raise Fail("the number of recorded days is not named", c.screen())
+        c.expect("Stages, average of 3 nights: Deep 1 h 10 min, Light 3 h 40 min, REM 1 h 30 min, Awake 20 min")
+        if not any("23:30 to 06:30" in n["text"] and "Deep 1 h 20 min" in n["text"] for n in c.screen().nodes): raise Fail("the night does not show its times and stages", c.screen())
+        if not c.find_scrolling(r".*Recorded on 3 of 14 days\. Stages are as your watch or app recorded them; devices estimate them differently\.", swipes=3)[1]: raise Fail("the number of recorded days is not named", c.screen())
         c.snap("sleep times"); c.step("usual times across midnight; the day without times is not counted")
     finally:
         adb("shell", "am", "force-stop", PKG)
         put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
         set_zone(had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
+
+
+def phone_sleep(c):
+    """Sleep from phone use: asked about and not saved by itself, saved after Yes, only on the phone; real unlocking is noted."""
+    import datetime, zoneinfo
+    sleep, steps = f"shared_prefs/phone_sleep_{UID}.xml", f"shared_prefs/family_hub_steps_account_{UID}.xml"
+    get = lambda name: adb("shell", "run-as", PKG, "cat", name)
+    put = lambda name, text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'mkdir -p shared_prefs; cat > {name}'")
+    head = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>"
+    adb("shell", "am", "force-stop", PKG); before = {n: get(n) for n in (sleep, steps)}
+    zone, had = "Asia/Kolkata", adb("shell", "getprop", "persist.sys.timezone").strip() or "GMT"; tz = zoneinfo.ZoneInfo(zone)
+    auto = adb("shell", "settings", "get", "global", "auto_time_zone").strip()
+    adb("shell", "settings", "put", "global", "auto_time_zone", "0"); adb("shell", "cmd", "alarm", "set-timezone", zone)
+    try:
+        if adb("shell", "getprop", "persist.sys.timezone").strip() != zone:
+            raise Fail(f"BLOCKED (not a product defect): the emulator's time zone stays {had}")
+        day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1); _clock(f"{day} 10:00:00")
+        def at(back, h, m):
+            d = day - datetime.timedelta(days=back); return int(datetime.datetime(d.year, d.month, d.day, h, m, tzinfo=tz).timestamp() * 1000)
+        events = [(at(1, 22, 0), "u"), (at(1, 23, 40), "o"), (at(0, 3, 0), "u"), (at(0, 3, 5), "o"), (at(0, 6, 50), "u"), (at(0, 7, 20), "o")]
+        put(sleep, head + '<boolean name="on" value="true" /><string name="events">' + ";".join(f"{a},{k}" for a, k in events) + "</string></map>")
+        put(steps, head + '<boolean name="enabled" value="true" /></map>')
+        if "events" not in get(sleep) or "enabled" not in get(steps):
+            raise Fail("harness: could not seed the phone times")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("Did you sleep from about 23:40 to 06:50\\?", swipes=25)
+        if not hits:
+            print("  [kept]", get(sleep)[:900]); raise Fail("the question of the morning is not shown", s)
+        c.expect("7 h 5 min. 5 min on the phone in between is not counted.")
+        if '"bed"' in get(sleep).replace("&quot;", '"'):
+            raise Fail("the night was saved before the person agreed")
+        c.step("asked, and nothing saved yet"); c.snap("question")
+        c.tap_scrolling("Yes, save", swipes=3, wait=2); c.expect("Last night: 23:40 to 06:50, 7 h 5 min"); c.expect("Did you sleep from about", present=False)
+        wait_until(lambda: '"bed"' in get(sleep).replace("&quot;", '"'), 10, "the night was not kept on the phone", c)
+        if any("sleep" in json.dumps(d).lower() for col in ("items", "activity") for d in c.db(col) if d.get("kind") != "Sleep (hours)"):
+            raise Fail("the estimated night went to the database")
+        c.step("saved after Yes, on the phone only"); c.snap("answered")
+        if "StepService" in adb("shell", "dumpsys", "activity", "services", PKG):
+            count = lambda k: get(sleep).count("," + k); u, o = count("u"), count("o")
+            adb("shell", "input", "keyevent", "223"); wait_until(lambda: count("o") > o, 15, "the screen going dark was not noted", c)
+            adb("shell", "input", "keyevent", "224"); time.sleep(1); adb("shell", "wm", "dismiss-keyguard"); wait_until(lambda: count("u") > u, 15, "unlocking was not noted", c)
+            c.step("the step service noted the phone going dark and being unlocked")
+        else:
+            c.step("NOT CHECKED: this emulator has no step counter, so the real screen events were not tried")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.expect("7h 5m", wait=8); c.expect("from phone use"); c.step("the Sleep tile shows it")
+        s, hits = c.find_scrolling("Last night: 23:40 to 06:50, 7 h 5 min", swipes=25); c.tap("Change", exact=True, wait=2); c.expect("Fell asleep: 23:40"); c.tap("Remove this night", wait=2)
+        c.expect("Last night:", present=False); c.expect("Did you sleep from about", present=False); c.step("removed, and not asked again")
+    finally:
+        adb("shell", "input", "keyevent", "224"); adb("shell", "wm", "dismiss-keyguard"); adb("shell", "am", "force-stop", PKG); _clock()
+        for n, text in before.items():
+            put(n, text) if text.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", n)
+        adb("shell", "cmd", "alarm", "set-timezone", had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
+
+
+def drinks(c):
+    """Drinks by kind: saved once beside the water, which stays as it was; listed, added up with an earlier day, and removed."""
+    import datetime
+    today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()); key = lambda back: (today - datetime.timedelta(days=back)).strftime("%Y%m%d")
+    path = lambda back: f"users/{UID}/activity/{key(back)}"
+    row = lambda: next((d for d in c.db_path(f"users/{UID}/activity") if d["_id"] == key(0)), {})
+    saved = lambda: [{k: next(iter(x.values())) for k, x in v["mapValue"]["fields"].items()} for v in ((row().get("drinks") or {}).get("fields") or {}).values()]
+    now = int(time.time() * 1000)
+    try:
+        if c.rest("PATCH", path(0), {"day": key(0), "water": 4}) != 200 or c.rest("PATCH", path(3), {"day": key(3), "drinks": {"qa": {"kind": "Tea", "ml": 200, "at": now - 3 * 86_400_000}}}) != 200:
+            raise Fail("harness: could not seed the days")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Other drinks", swipes=25, wait=2); c.expect("Nothing noted yet.", wait=8)
+        c.tap("Tea", exact=True, wait=1); c.tap("Add drink", exact=True, wait=2)
+        wait_until(lambda: len(saved()) == 1, 20, "the tea was not saved exactly once", c)
+        if saved()[0].get("kind") != "Tea" or int(saved()[0].get("ml", 0)) != 150 or int(row().get("water", 0)) != 4:
+            raise Fail(f"saved something else, or the water changed: {row()}")
+        c.step("one tea of 150 ml saved, the water is as it was")
+        c.fill("Or another drink", "green tea"); c.fill("Amount in ml", "250"); c.tap_scrolling("Add drink", swipes=2, wait=2)
+        wait_until(lambda: sorted(d.get("kind") for d in saved()) == ["Green tea", "Tea"], 20, "the own drink was not saved", c)
+        s, hits = c.find_scrolling("Tea: 2 times on 2 days, 350 ml", swipes=4)
+        if not hits:
+            raise Fail("the two teas are not added up", s)
+        c.snap("drinks"); c.tap("Remove Green tea, 250 ml", exact=True, wait=2)
+        wait_until(lambda: [d.get("kind") for d in saved()] == ["Tea"], 20, "the drink was not removed", c); c.step("own drink saved and removed; two days added up")
+        c.tap("Close", exact=True, wait=2); c.expect("Tea 1 (150 ml)"); c.step("today's drinks stand under the water")
+    finally:
+        for b in (0, 3): c.rest("DELETE", path(b))
 
 
 def own_food_and_best(c):
@@ -3389,6 +3548,9 @@ FIXTURES = [
     ("fixture_route", "Health", route_recorded),
     ("fixture_food_barcode", "Health", food_barcode),
     ("fixture_food_by_hand", "Health", food_by_hand),
+    ("fixture_macros", "Health", macros),
+    ("fixture_meal_again", "Health", meal_again),
+    ("fixture_bmi_history", "Health", bmi_history),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_fuel_log", "Life", fuel_log),
@@ -3401,6 +3563,8 @@ FIXTURES = [
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_sleep_times", "Health", sleep_times),
+    ("fixture_phone_sleep", "Health", phone_sleep),
+    ("fixture_drinks", "Health", drinks),
     ("fixture_emoji_keyboard", "Family", emoji_keyboard),
     ("fixture_achievements", "Health", achievements),
     ("fixture_water_history", "Health", water_history),

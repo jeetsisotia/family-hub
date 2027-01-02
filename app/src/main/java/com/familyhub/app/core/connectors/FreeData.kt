@@ -49,7 +49,8 @@ object FreeData {
         val n = p.optJSONObject("nutriments")
         // Not optString: for an empty field it gives the word "null".
         fun text(key: String) = p.opt(key) as? String
-        FoodBarcode.product(code, text("product_name"), text("brands"), n?.opt("energy-kcal_100g"), n?.opt("energy-kj_100g"), text("serving_size"))
+        FoodBarcode.product(code, text("product_name"), text("brands"), n?.opt("energy-kcal_100g"), n?.opt("energy-kj_100g"), text("serving_size"),
+            n?.opt("proteins_100g"), n?.opt("carbohydrates_100g"), n?.opt("fat_100g"))
     }
 
     // ---- Weather ----

@@ -194,10 +194,12 @@ fun HomeGlance(env: AppEnv, familyView: Boolean) {
         val activity by com.familyhub.app.health.StepTracker.activity.collectAsState()
         val steps = activity.steps?.takeIf { activity.uid == env.uid && activity.day == com.familyhub.app.ui.common.dayKey() }
         val hc = remember(env.uid, activity.revision) { com.familyhub.app.health.HealthConnectSync.day(context, expectedUid = env.uid) }
+        val sleepChanges by com.familyhub.app.health.PhoneSleepStore.changes.collectAsState()
+        val sleepMin = hc.sleepMin ?: remember(env.uid, activity.revision, sleepChanges) { com.familyhub.app.health.PhoneSleepStore.minutes(context, env.uid, com.familyhub.app.ui.common.dayKey()) }
         GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), onClick = { env.navigate("health_hub") }) {
             Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Stat("Steps today", steps?.let { java.text.NumberFormat.getIntegerInstance().format(it) } ?: "—", Modifier.weight(1f), Color(0xFF34C759))
-                Stat("Sleep", hc.sleepMin?.let { "${it / 60}h ${it % 60}m" } ?: "—", Modifier.weight(1f))
+                Stat("Sleep", sleepMin?.let { "${it / 60}h ${it % 60}m" } ?: "—", Modifier.weight(1f))
                 Stat("Active", hc.activeKcal?.let { "${it.toInt()} kcal" } ?: "—", Modifier.weight(1f))
             }
         }

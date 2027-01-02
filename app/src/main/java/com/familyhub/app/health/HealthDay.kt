@@ -53,7 +53,7 @@ object HealthDay {
                 if (labs.any { it === r }) "Follow-up date of $name" else name + notes(r)
             }),
             Section("Food", dated("food").map { r ->
-                (if (text(r, "meal").isEmpty()) "" else text(r, "meal") + ": ") + text(r, "title") + (if (text(r, "kcalText").isEmpty()) "" else ", " + text(r, "kcalText")) + notes(r)
+                (if (text(r, "meal").isEmpty()) "" else text(r, "meal") + ": ") + text(r, "title") + (if (text(r, "kcalText").isEmpty()) "" else ", " + text(r, "kcalText")) + Macros.read(r).text().let { if (it.isEmpty()) "" else ", $it" } + notes(r)
             }),
             Section("Workouts", dated("workout").map { r ->
                 val minutes = text(r, "minutesText").ifEmpty { (r["minutes"] as? Number)?.let { "${it.toInt()} min" }.orEmpty() }

@@ -42,24 +42,25 @@ private val MEALS = listOf("Breakfast", "Lunch", "Dinner", "Snack")
 
 /** Keeps the product found when the phone is turned. An empty list stands for "none". */
 private val productSaver = listSaver<FoodBarcode.Product?, Any?>(
-    save = { p -> if (p == null) emptyList() else listOf(p.code, p.name, p.brand, p.kcal100, p.serving, p.oddEnergy) },
-    restore = { l -> if (l.size < 6) null else FoodBarcode.Product(l[0] as String, l[1] as String, l[2] as String, l[3] as? Double, l[4] as String, l[5] as Boolean) }
+    save = { p -> if (p == null) emptyList() else listOf(p.code, p.name, p.brand, p.kcal100, p.serving, p.oddEnergy) + p.macros100.list },
+    restore = { l -> if (l.size < 9) null else FoodBarcode.Product(l[0] as String, l[1] as String, l[2] as String, l[3] as? Double, l[4] as String, l[5] as Boolean,
+        com.familyhub.app.health.Macros(l[6] as? Double, l[7] as? Double, l[8] as? Double)) }
 )
 
 /**
  * Adds a food to the food diary from its barcode, or by hand when it has none (fresh and loose food, a shop's own label). Nothing is looked up until the person scans or types a number,
  * and nothing is saved until they have seen the product, said how much they ate and tapped Add.
- * [onAdd] gets the title, meal, calories (null if unknown) and notes.
+ * [onAdd] gets the title, meal, calories (null if unknown), notes, and protein, carbs and fat as far as the database has them.
  */
 @Composable
-fun FoodBarcodeButton(onAdd: (title: String, meal: String, kcal: Int?, notes: String) -> Unit) {
+fun FoodBarcodeButton(onAdd: (title: String, meal: String, kcal: Int?, notes: String, macros: com.familyhub.app.health.Macros) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text("Add from a barcode") }
-    if (open) FoodBarcodeDialog({ open = false }) { t, m, k, n -> open = false; onAdd(t, m, k, n) }
+    if (open) FoodBarcodeDialog({ open = false }) { t, m, k, n, g -> open = false; onAdd(t, m, k, n, g) }
 }
 
 @Composable
-private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?, String) -> Unit) {
+private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?, String, com.familyhub.app.health.Macros) -> Unit) {
     val context = LocalContext.current
     val links = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -124,6 +125,8 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
     // What the person typed wins over the sum.
     val kcal = if (kcalTyped.isBlank()) worked else kcalTyped.trim().toIntOrNull()?.takeIf { it in 0..20000 }
 
+    val macros = if (p != null && eaten != null) p.macros100.eaten(eaten) else com.familyhub.app.health.Macros()
+
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(if (byHand) "Add by hand" else if (p == null) "Add from a barcode" else p.title) },
@@ -143,6 +146,7 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
                     if (busy) Text("Looking it up…")
                 } else {
                     Text(per100?.let { "${it.toInt()} kcal in 100 g or ml" } ?: if (p.oddEnergy) "The database's calorie value cannot be right, so it is not used." else "No calories in the database.")
+                    if (p.macros100.known) Text("In 100 g or ml: ${p.macros100.text()}", style = MaterialTheme.typography.bodySmall)
                     if (p.serving.isNotBlank()) Text("Serving on record: ${p.serving}", style = MaterialTheme.typography.bodySmall)
                 }
                 if (byHand || p != null) {
@@ -150,6 +154,7 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(kcalTyped.ifBlank { worked?.toString().orEmpty() }, { kcalTyped = it.asciiDigits().take(5) }, label = { Text("Calories (kcal, optional)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    if (macros.known) Text("In what you ate: ${macros.text()}", style = MaterialTheme.typography.bodySmall)
                     Column { MEALS.chunked(2).forEach { row -> androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(m) }) } } } }
                     if (amount.isNotBlank() && eaten == null) Text("Enter the amount as a number, up to 5000.", color = MaterialTheme.colorScheme.error)
                 }
@@ -165,8 +170,8 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
             // An amount or calories that cannot be read are not silently left out.
             else TextButton(enabled = (!byHand || handName.isNotBlank()) && (amount.isBlank() || eaten != null) && (kcalTyped.isBlank() || kcal != null), onClick = {
                 val how = eaten?.let { (if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()) + " g or ml. " }.orEmpty()
-                if (p == null) onAdd(handName.trim(), meal, kcal, how.trim())
-                else onAdd(p.title, meal, kcal, how + "Barcode ${p.code}, data from Open Food Facts.")
+                if (p == null) onAdd(handName.trim(), meal, kcal, how.trim(), macros)
+                else onAdd(p.title, meal, kcal, how + "Barcode ${p.code}, data from Open Food Facts.", macros)
             }) { Text("Add to diary") }
         },
         dismissButton = { TextButton(onClick = { if (byHand) byHand = false else if (p != null) { product = null; message = null } else onClose() }) { Text(if (byHand) "Back" else if (p != null) "Another" else "Cancel") } }

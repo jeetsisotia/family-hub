@@ -19,7 +19,7 @@ import java.time.ZoneId
  * exact like the medicine alarms: Android may hold back other alarms by an hour, which is longer than most breaks are apart.
  */
 object BreakReminders {
-    private const val NOTE_ID = 4501
+    private const val NOTE_ID = 4513
     private const val KEY_PLAN = "plan"
     private const val KEY_HANDLED = "handled"
     private const val KEY_SKIP = "skip"

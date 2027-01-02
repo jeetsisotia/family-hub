@@ -5,7 +5,9 @@ import kotlin.math.roundToInt
 /** A food found by its barcode, and the arithmetic for what was eaten. No Android, no network: tested by FoodBarcodeTest. */
 object FoodBarcode {
     /** [kcal100] is per 100 g or ml; null when the database has none, or a value no food can have. */
-    data class Product(val code: String, val name: String, val brand: String, val kcal100: Double?, val serving: String, val oddEnergy: Boolean) {
+    data class Product(val code: String, val name: String, val brand: String, val kcal100: Double?, val serving: String, val oddEnergy: Boolean,
+        /** Protein, carbs and fat in 100 g or ml. */
+        val macros100: Macros = Macros()) {
         val title: String get() = if (brand.isBlank() || name.contains(brand, ignoreCase = true)) name else "$name ($brand)"
     }
 
@@ -41,13 +43,14 @@ object FoodBarcode {
     private fun clean(s: String?, max: Int) = s.orEmpty().filterNot { it.isISOControl() }.trim().take(max)
 
     /** From the database's fields. Null when it has no name: then there is nothing to show. */
-    fun product(code: String, name: String?, brands: String?, kcal100: Any?, kj100: Any?, serving: String?): Product? {
+    fun product(code: String, name: String?, brands: String?, kcal100: Any?, kj100: Any?, serving: String?,
+                protein100: Any? = null, carbs100: Any? = null, fat100: Any? = null): Product? {
         val n = clean(name, 120)
         if (n.isEmpty()) return null
         val raw = number(kcal100) ?: number(kj100)?.let { it / 4.184 }
         // Pure fat has about 900 kcal in 100 g.
         val ok = raw?.takeIf { it >= 0.0 && it <= 920.0 }
-        return Product(code, n, clean(brands, 80).substringBefore(',').trim(), ok, clean(serving, 40), raw != null && ok == null)
+        return Product(code, n, clean(brands, 80).substringBefore(',').trim(), ok, clean(serving, 40), raw != null && ok == null, Macros.per100(protein100, carbs100, fat100))
     }
 
     /** Grams or millilitres as typed; a comma is a decimal point. Null when it is not an amount one eats at once. */

@@ -536,6 +536,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             )
                             if (waterPending) Text("Waiting to sync", style = MaterialTheme.typography.labelSmall)
                             TextButton(onClick = { waterDays = true }, contentPadding = PaddingValues(0.dp)) { Text("Water, last 30 days") }
+                            DrinksLine(env.uid, java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), zone)
                         }
                         IconButton(onClick = {
                             StepTracker.addWater(context, -1)
@@ -557,6 +558,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 GoalWeekCard(env.uid, goal, waterGoal, water, now, activity.revision, zone, env.personalMeasurements(), activeMinutes, sleepGoal, activeGoal,
                     onSleepGoal = { editSleep = true }, onActiveGoal = { editActive = true },
                     moveGoal = moveGoal, exerciseGoal = exerciseGoal, onMoveGoal = { editMove = true }, onExerciseGoal = { editExercise = true })
+                PhoneSleepCard(env.uid, enabled, now, activity.revision, zone)
                 SleepTimesCard(env.uid, now, activity.revision, zone)
             }
 
@@ -715,6 +717,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 Text("A height-to-weight measure, not a diagnosis.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                        BmiHistoryButton(vitals, heightCm, now, zone)
                         if (latestVitals.isEmpty()) {
                             Text("No readings yet. Log weight, blood pressure, sugar and more.", style = MaterialTheme.typography.bodyMedium)
                         }

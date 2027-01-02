@@ -42,6 +42,13 @@ object HealthConnectSync {
     private val syncMutex = Mutex()
     /** Parts of a sleep session that are not sleep. */
     private val AWAKE_STAGES = setOf(SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_OUT_OF_BED, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED)
+    private fun stageKind(stage: Int) = when (stage) {
+        SleepSessionRecord.STAGE_TYPE_DEEP -> SleepStages.Kind.DEEP
+        SleepSessionRecord.STAGE_TYPE_LIGHT -> SleepStages.Kind.LIGHT
+        SleepSessionRecord.STAGE_TYPE_REM -> SleepStages.Kind.REM
+        in AWAKE_STAGES -> SleepStages.Kind.AWAKE
+        else -> SleepStages.Kind.OTHER
+    }
     private const val KEY_DAILY = "hcDaily"
     private const val KEY_WEIGHT = "hcWeight"
     private const val KEY_LAST_READ = "hcLastRead"
@@ -155,7 +162,7 @@ object HealthConnectSync {
         return (0 until days).mapNotNull { i ->
             val date = today.minusDays(i.toLong())
             val o = store.optJSONObject(DailySteps.Day(date, zone).key)?.takeIf { it.has("bed") && it.has("wake") } ?: return@mapNotNull null
-            SleepTimes.Night(date, minute(o.optLong("bed")), minute(o.optLong("wake")))
+            SleepTimes.Night(date, minute(o.optLong("bed")), minute(o.optLong("wake")), stages = SleepStages.read(o.optString("stages")))
         }
     }
 
@@ -257,19 +264,24 @@ object HealthConnectSync {
                 )
                 val awake = sleeps.flatMap { it.stages }.filter { it.stage in AWAKE_STAGES }
                     .map { HealthMath.HealthInterval(it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
+                val staged = sleeps.map { r -> r.stages.map { SleepStages.Part(stageKind(it.stage), it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) } }
                 val byDay = distinct.groupBy { DailySteps.day(it.end, zone).key }
                 for (day in dates) {
                     val readings = byDay[day.key] ?: continue
                     val o = store.optJSONObject(day.key) ?: JSONObject()
                     o.put("sleep", readings.sumOf { HealthMath.asleepMillis(it, awake) } / 60_000)
                     // Start and end of the longest sleep, for the usual times.
-                    SleepTimes.main(readings)?.let { o.put("bed", it.start).put("wake", it.end) }
+                    SleepTimes.main(readings)?.let { night ->
+                        o.put("bed", night.start).put("wake", night.end)
+                        SleepStages.of(night, staged)?.let { o.put("stages", it.kept()) }
+                    }
                     store.put(day.key, o)
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) {
                 for ((key, old) in sleepBefore) {
                     val o = store.optJSONObject(key) ?: JSONObject()
                     for (k in listOf("sleep", "bed", "wake")) if (old.has(k)) o.put(k, old.optLong(k))
+                    if (old.has("stages")) o.put("stages", old.optString("stages"))
                     store.put(key, o)
                 }
             }
