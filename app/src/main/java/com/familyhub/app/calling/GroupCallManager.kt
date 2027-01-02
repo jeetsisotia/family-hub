@@ -422,6 +422,9 @@ object GroupCallManager {
 /** Account/family-scoped de-duplication; legacy unowned IDs are preserved but never assigned to a user. */
 object MissedCalls {
     private const val PREFS = "missed_calls"
+    /** The missed calls have a range of their own. Up to Build 400 it was 4400 to 5423, among the numbers of other notices. */
+    private const val FIRST_NOTE = 4_400_000
+    fun noteNumber(id: Int): Int = FIRST_NOTE + (id and 0xFFFF)
     private const val LEGACY_CLEARED = "legacy_notifications_cleared_v2"
     private fun key(lease: CallSessions.Lease) = "ids:" + lease.uid.length + ":" + lease.uid + ":" + lease.familyId
     private fun notificationId(lease: CallSessions.Lease, callId: String) = (key(lease) + ":" + callId).hashCode()
@@ -459,8 +462,10 @@ object MissedCalls {
     fun clearNotifications(ctx: Context, lease: CallSessions.Lease) {
         val seen = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(key(lease), emptySet()).orEmpty()
         for (id in seen) runCatching {
-            // Notifier.missedCall uses this reserved ID range; do not cancel unrelated notifications.
-            androidx.core.app.NotificationManagerCompat.from(ctx).cancel(4400 + (notificationId(lease, id) and 0x3FF))
+            // Only the numbers of this person's missed calls; the second one for a call missed before the update to Build 401.
+            val notes = androidx.core.app.NotificationManagerCompat.from(ctx)
+            notes.cancel(noteNumber(notificationId(lease, id)))
+            notes.cancel(4400 + (notificationId(lease, id) and 0x3FF))
         }
     }
 }

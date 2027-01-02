@@ -708,6 +708,7 @@ fun main() {
     val firstNotification = Fixture.missed.single().first
     val notificationB = activate("b")
     expect(Fixture.cancelledNotifications.contains(4400 + (firstNotification and 0x3FF)), "switch removes old owner's known scoped notification")
+    expect(Fixture.cancelledNotifications.contains(MissedCalls.noteNumber(firstNotification)), "switch also removes it under the numbers used since Build 401")
     MissedCalls.notify(context, notificationB.lease, "same-call", "B caller", false)
     expect(Fixture.missed.size == 2 && Fixture.missed.last().first != firstNotification, "different owner does not inherit deduplication or notification identity")
     cancelled("old owner cannot post missed notification") { MissedCalls.notify(context, notificationA.lease, "late", "Old", false) }
