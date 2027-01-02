@@ -3267,7 +3267,10 @@ def add_sleep(c):
         if "own" not in kept() or len(c.db("items")) != rows: raise Fail(f"not kept on the phone only: {kept()}")
         c.tap_scrolling("Show the days", swipes=4, wait=2); s, hits = c.find_scrolling(r".*23:00 to 07:00, entered by you", swipes=4)
         if not hits: raise Fail("the entered sleep is not in the list", s)
-        c.expect("1 entered by you."); c.snap("sleep entered"); c.step("entered for yesterday and shown as entered by the person")
+        # The line below the list may still lie under the edge of the screen.
+        s, hits = c.find_scrolling(r".*1 entered by you\. Recorded on 1 of 14 days\.", swipes=3)
+        if not hits: raise Fail("the card does not say where the sleep comes from", s)
+        c.snap("sleep entered"); c.step("entered for yesterday and shown as entered by the person")
         c.tap(next(n["text"] for n in s.nodes if "entered by you" in (n["text"] or "") and "23:00" in n["text"]), exact=True, wait=2); c.expect("Change sleep"); c.tap("Remove this sleep", exact=True, wait=2)
         if "own" in kept(): raise Fail("the removed sleep is still kept")
         c.expect("No sleep with times yet."); c.step("opened from the list and removed")
