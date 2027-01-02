@@ -9,20 +9,14 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
-    {"id": 68, "build": 402, "web": false, "date": "Jan 2027", "title": "Earlier meals and your BMI over time", "items": [
-      {"emoji": "🍛", "text": "Eating the same again? In the food diary, tap Add an earlier meal again. It is added to today with the same calories and values."},
-      {"emoji": "📈", "text": "See your BMI over time in Health, worked out from the weights you noted and the height in your profile. Only the numbers, without a judgement."}
-    ]},
-    {"id": 67, "build": 401, "web": false, "date": "Jan 2027", "title": "More about your sleep and your food", "items": [
-      {"emoji": "🌙", "text": "If your watch records them, see deep, light and REM sleep for each night and on average, in Health."},
-      {"emoji": "🎯", "text": "Set a sleep goal and see how your recorded nights together compare with it."},
-      {"emoji": "🥗", "text": "The food diary adds up today's protein, carbs and fat. Type them for a meal or take them from a barcode. Nothing is guessed, and a missing value is shown."},
-      {"emoji": "✍️", "text": "Set your own daily targets for protein, carbs and fat with My targets."}
-    ]},
-    {"id": 66, "build": 400, "web": false, "date": "Jan 2027", "title": "Sleep without a watch, and your other drinks", "items": [
+    {"id": 66, "build": 400, "web": false, "date": "Jan 2027", "title": "More about your sleep, food and drinks", "items": [
       {"emoji": "😴", "text": "No watch? Turn on Sleep from phone use in Health. Each morning you are asked if you slept from your last phone use to your first. Nothing is saved without your yes. It needs step counting."},
       {"emoji": "🔒", "text": "Only the times are kept, not what you use, and only on this phone. Times from a watch or sleep app come first."},
-      {"emoji": "☕", "text": "Under Water in Health, note tea, coffee, juice or any other drink with its amount, and look back at 30 days. Only you can see it."}
+      {"emoji": "🌙", "text": "If your watch records them, see deep, light and REM sleep. Set a sleep goal and see how your recorded nights compare with it."},
+      {"emoji": "☕", "text": "Under Water in Health, note tea, coffee, juice or any other drink with its amount, and look back at 30 days. Only you can see it."},
+      {"emoji": "🥗", "text": "The food diary adds up today's protein, carbs and fat, beside your own targets if you set them. Type them or take them from a barcode. Nothing is guessed."},
+      {"emoji": "🍛", "text": "Eating the same again? In the food diary, tap Add an earlier meal again."},
+      {"emoji": "📈", "text": "See your BMI over time in Health, worked out from the weights you noted. Only the numbers, without a judgement."}
     ]},
     {"id": 65, "build": 399, "web": false, "date": "Jan 2027", "title": "A new emoji keyboard, and stickers you make yourself", "items": [
       {"emoji": "😀", "text": "The chat has a new emoji keyboard: every emoji your phone can show, search in English and Hindi, and skin tones when you press and hold."},

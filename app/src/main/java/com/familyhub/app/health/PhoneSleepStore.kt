@@ -19,7 +19,7 @@ import java.time.format.DateTimeFormatter
  * nights the person agreed to.
  */
 object PhoneSleepStore {
-    private const val NOTE_ID = 4511
+    private const val NOTE_ID = 4512
     private val _changes = MutableStateFlow(0)
     /** Goes up with every change a screen should show. */
     val changes = _changes.asStateFlow()
