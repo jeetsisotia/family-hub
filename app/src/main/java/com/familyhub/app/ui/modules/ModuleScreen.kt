@@ -404,7 +404,7 @@ fun ModuleScreen(
                 RecordForm(
                     def = def, initial = target, memberNames = memberNames, userName = userName,
                     settleMembers = settlementRoster, extraOptions = extraOptions,
-                    families = if (def.kind == "settle") emptyList() else families, currentFamilyId = familyId,
+                    families = if (def.kind == "settle") emptyList() else families, currentFamilyId = familyId, uid = uid,
                     onDismiss = back,
                     onSave = { m -> save(m, target); if (conflict == null) back() }
                 )
@@ -763,6 +763,7 @@ fun ModuleScreen(
                     extraOptions = extraOptions,
                     families = if (def.kind == "settle") emptyList() else families,
                     currentFamilyId = familyId,
+                    uid = uid,
                     onDismiss = { showForm = false },
                     onSave = { m ->
                         save(m, current)
@@ -1322,6 +1323,7 @@ private fun RecordForm(
     settleMembers: List<com.familyhub.app.money.Split.Party> = emptyList(),
     families: List<com.familyhub.app.data.remote.FamilyInfo> = emptyList(),
     currentFamilyId: String = "",
+    uid: String,
     onDismiss: () -> Unit,
     onSave: (Map<String, Any?>) -> Unit
 ) {
@@ -1366,6 +1368,7 @@ private fun RecordForm(
                 modifier = Modifier.verticalScroll(formScroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (initial == null) TemplatePicker(def, uid, draft, nums)
                 if (def.privateOnly) Text("Only you can see this.", style = MaterialTheme.typography.bodySmall)
                 else VisibilityPicker(
                     value = (draft["visibility"] as? String) ?: VIS_FAMILY,
@@ -1511,6 +1514,7 @@ private fun RecordForm(
                         )
                     }
                 }
+                TemplateKeeper(def, uid, draft, nums)
                 val fe = formError
                 if (fe != null) {
                     Text(fe, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
