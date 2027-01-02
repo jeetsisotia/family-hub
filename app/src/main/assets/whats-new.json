@@ -12,7 +12,9 @@
     {"id": 68, "build": 402, "web": false, "date": "Jan 2027", "title": "Your sleep, your parking spot and your bills", "items": [
       {"emoji": "😴", "text": "Add your sleep yourself: in Health, tap Add sleep and choose the day, when you fell asleep and when you woke up. No watch needed. What you enter counts for that day."},
       {"emoji": "🅿️", "text": "Forgot where you parked? At the top of Vehicles, tap I parked here and add the level or pillar. It stays on this phone only."},
-      {"emoji": "💡", "text": "See each electricity, gas, water, phone or internet bill beside the one before and the same month a year ago, in Recurring payments."}
+      {"emoji": "💡", "text": "See each electricity, gas, water, phone or internet bill beside the one before and the same month a year ago, in Recurring payments."},
+      {"emoji": "📰", "text": "Save a web page to read later, also without internet. In the browser menu, tap Save to read later. Reader view shows only the text of a page."},
+      {"emoji": "🔧", "text": "Fixed: after opening one address, the browser's address bar could ignore the next one you typed."}
     ]},
     {"id": 67, "build": 401, "web": false, "date": "Jan 2027", "title": "A journal and tick lists", "items": [
       {"emoji": "📔", "text": "Write your own journal at the top of Notes, with your mood if you like. Search it, and see what you wrote on this day in earlier years."},
