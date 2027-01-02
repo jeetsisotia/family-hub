@@ -881,7 +881,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      * One line of a tick list kept as text in [key]. A family list is changed on the server's latest text, so two people ticking at once are
      * both counted; that needs a connection. An "Only me" list has one writer and is also changed offline.
      */
-    suspend fun changeTickList(familyId: String, uid: String, collection: String, rec: Rec, key: String, change: com.familyhub.app.family.TickList.Change) {
+    suspend fun changeTickList(familyId: String, uid: String, userName: String, collection: String, rec: Rec, key: String, change: com.familyhub.app.family.TickList.Change) {
         val id = rec["id"] as? String ?: error("This entry has no id.")
         val private = rec[PRIVATE_FLAG] == true
         val ref = target(familyId, uid, collection, private).document(id)
@@ -890,7 +890,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             val text = checkNotNull(com.familyhub.app.family.TickList.apply(current[key] as? String ?: "", change)) {
                 if (change is com.familyhub.app.family.TickList.Add) "This list is full." else "Someone has removed this line."
             }
-            return mapOf(key to text, "updatedAt" to System.currentTimeMillis())
+            // Who did it, so that someone with the form open is asked before their Save replaces this.
+            return mapOf(key to text, "updatedAt" to System.currentTimeMillis(), "updatedByUid" to uid, "updatedByName" to userName)
         }
         if (!private) { firestore.runTransaction { tx -> tx.update(ref, changed(tx.get(ref).data)); null }.await(); return }
         val write = ref.update(changed(ref.get().await().data))

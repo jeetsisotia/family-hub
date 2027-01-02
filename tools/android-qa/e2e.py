@@ -2501,13 +2501,14 @@ def tick_lists(c):
     def text(col, key): return next((d.get(key) for d in c.db(col) if d["_id"] == "qa_tick"), None)
     def until(col, key, want): wait_until(lambda: text(col, key) == want, 20, f"{key} is not {want!r}", c)
     try:
-        if c.rest("PATCH", trip, {**fam, "destination": "QA Goa", "startDateMillis": now + 5 * 86_400_000, "endDateMillis": now + 8 * 86_400_000, "packingNotes": "Passport\n[x] Charger"}) != 200 \
+        if c.rest("PATCH", trip, {**fam, "destination": "QA Goa", "startDateMillis": now + 5 * 86_400_000, "endDateMillis": now + 8 * 86_400_000, "packingNotes": "Passport\n[x] Charger", "updatedByUid": "qa_other"}) != 200 \
                 or c.rest("PATCH", task, {**fam, "type": "TASK", "title": "QA paint room", "isCompleted": False}) != 200:
             raise Fail("harness: could not seed the trip and the task")
         c.launch("travel", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Packing list: 1 of 2", swipes=6, wait=2); c.snap("packing list")
         if c.rest("PATCH", trip + "?updateMask.fieldPaths=packingNotes", {"packingNotes": "Hat\nPassport\n[x] Charger"}) != 200:
             raise Fail("harness: could not add the other person's line")
         c.tap("Passport", exact=True, wait=2); until("trips", "packingNotes", "Hat\n[x] Passport\n[x] Charger")
+        if text("trips", "updatedByUid") != UID: raise Fail("the tick does not say who made it, so an open form would not ask before replacing it")
         c.step("a tick changes its own line; the line someone else added stays")
         c.launch("household", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Add steps", swipes=6, wait=2)
         c.fill("Add to the list", "Buy paint"); c.tap("Add", exact=True, wait=2); until("tasks", "steps", "Buy paint")

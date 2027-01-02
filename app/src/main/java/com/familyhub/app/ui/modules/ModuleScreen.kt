@@ -605,7 +605,7 @@ fun ModuleScreen(
                         },
                         onToggle = { checked -> if (mayChange(rec)) toggle(rec, checked) else error = VIEW_ONLY_TEXT },
                         onDelete = { toDelete = rec },
-                        onTickList = if (!mayChange(rec)) null else ({ key, change -> repo.changeTickList(familyId, uid, def.collection, rec, key, change) }),
+                        onTickList = if (!mayChange(rec)) null else ({ key, change -> repo.changeTickList(familyId, uid, userName, def.collection, rec, key, change) }),
                         onCall = { phone ->
                             try {
                                 context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
