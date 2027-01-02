@@ -1012,7 +1012,9 @@ fun recordsFor(def: ModuleDef, all: List<Rec>): List<Rec> {
         val notDeleted = (softKey == null || !r.bool(softKey)) && !r.bool("isDeleted")
         // The diary of symptoms and mood has its own place in Health; the general form could share it or drop its fields.
         // One that was shared in some other way is shown, so its owner sees it and can delete it.
-        typeOk && notDeleted && !(com.familyhub.app.health.HealthDiary.isDiary(r) && r.bool("_private"))
+        typeOk && notDeleted && !(com.familyhub.app.health.HealthDiary.isDiary(r) && r.bool("_private")) &&
+            // The own journal has its place at the top of Notes, for the same reason.
+            !com.familyhub.app.family.Journal.isJournal(r)
     }
 }
 

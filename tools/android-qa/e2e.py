@@ -2522,6 +2522,33 @@ def tick_lists(c):
         c.rest("DELETE", trip); c.rest("DELETE", task)
 
 
+def journal(c):
+    """An entry in the own journal: private, out of the family's notes, found by search, changed, and in Recently deleted after deleting."""
+    mine = lambda: [d for d in c.db("items") if str(d["_id"]).startswith("journal_")]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("notes", extra=AUTH + LIVE_MODULES); c.tap("Write in my journal", exact=True, wait=2); c.tap("Good", exact=True)
+        c.fill("What happened today?", "QA walked by the river"); c.snap("journal entry"); c.tap("Save", exact=True, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the entry was not saved exactly once", c)
+        d = mine()[0]
+        if d["_scope"] != "private" or d.get("type") != "note" or d.get("category") != "Journal" or d.get("journalMood") != "Good" or d.get("notes") != "QA walked by the river":
+            raise Fail(f"the entry is not private or not what was written: {d}")
+        s = c.snap("notes with journal")
+        if any("QA walked" in (n["text"] or "") for n in s.nodes): raise Fail("the entry is shown among the notes", s)
+        c.step("saved only for the writer and not shown among the notes")
+        c.tap("Read (1)", exact=True, wait=2); c.fill("Search your journal", "river"); c.tap("QA walked by the river", exact=True, wait=2)
+        c.tap("Low", exact=True); c.tap("Save", exact=True, wait=3); wait_until(lambda: [x.get("journalMood") for x in mine()] == ["Low"], 20, "the change was not saved on the same entry", c)
+        c.step("found by search and changed")
+        c.tap("QA walked by the river", exact=True, wait=2); c.tap_scrolling("Delete this entry", swipes=3, wait=2); c.tap("Delete", exact=True, wait=3)
+        wait_until(lambda: not mine(), 20, "the entry is still there", c)
+        if not any(str(x["_id"]) == f"items__{d['_id']}" for x in c.db_path(f"users/{UID}/deleted")):
+            raise Fail("the deleted entry does not wait in Recently deleted")
+        c.step("deleted; it waits in Recently deleted")
+    finally:
+        wipe(); [c.rest("DELETE", f"users/{UID}/deleted/{x['_id']}") for x in c.db_path(f"users/{UID}/deleted") if "journal_" in x["_id"]]
+
+
 def repeat_edit(c):
     """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
     import datetime
@@ -3579,6 +3606,7 @@ FIXTURES = [
     ("fixture_macros", "Health", macros),
     ("fixture_meal_again", "Health", meal_again),
     ("fixture_tick_lists", "Daily life", tick_lists),
+    ("fixture_journal", "Daily life", journal),
     ("fixture_bmi_history", "Health", bmi_history),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
