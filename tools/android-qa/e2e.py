@@ -2772,9 +2772,11 @@ def saved_articles(c):
                 break
         else:
             raise Fail("harness: the address could not be typed", c.screen())
+        # Opening an address closes the keyboard by itself. No Back key here: with the keyboard already gone it would leave the page.
         adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
-        if c.keyboard_up():
-            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+        wait_until(lambda: not c.keyboard_up(), 10, "the keyboard stays open after an address was opened", c)
+        text = "QA paragraph 0." if path == "a" else "Hi"
+        wait_until(lambda: any(n["cls"] == "EditText" and n["text"] == f"10.0.2.2:8123/{path}" for n in c.screen().nodes) and c.screen().has(text), 20, f"the page /{path} did not open", c)
     def menu(item, wait=3):
         c.tap("Browser menu", exact=True, wait=1); c.tap_scrolling(item, wait=wait)
     def clean(s):
