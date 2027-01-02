@@ -9,6 +9,40 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 
 **Released and physically verified.** Everything in the first three columns is in the source of published Build 370. Branch work is not released. Physically verified: none.
 
+## Count and dates of 2 Jan 2027, Build 399 (`87375232`)
+Seven rows changed since Build 391. This section replaces the totals and dates below.
+
+| Row | Was | Now | Test |
+|---|---|---|---|
+| Recently deleted for every module | Partly built | Built and tested | `PrivateBinTest` (Build 393). Diary entries and period records are deleted at once, on purpose |
+| Food barcode lookup | Not built | Built and tested | `FoodBarcodeTest` (Build 392) |
+| Health goals | Partly built | Built and tested | `GoalWeekTest` (Builds 392 and 396) |
+| Repeating-reminder editing | Partly built | Built and tested | `RecurrenceEditTest` (Build 397) |
+| App shortcuts | Partly built | Built and tested | `ShortcutsTest` (Build 397) |
+| Focus | Partly built | Built and tested | `FocusTimerTest` (Build 398) |
+| Fuel, mileage and running cost | Not built | Built and tested | `FuelLogTest` (Build 398) |
+
+Not moved: "Temporary caregivers and ownership change" (the hand-over is released, temporary caregivers are not built); "Account deletion" (rules drafted, nothing offered). Gym plans, supersets, steps by hour, dose history, visit questions, stickers and the emoji keyboard extend rows that already counted or are not in the roadmap list. AI pictures from a description are left out by the owner ("Keep it free", per the Health lane on #172).
+
+| Measure | v2 (251) | v2 to v10 (325) |
+|---|---|---|
+| Built and released | 154 (61%) | 155 (48%) |
+| Of these, with an own test | 95 (38%) | 95 (29%) |
+| Partly built | 54 | 76 |
+| On a branch | 1 | 1 |
+| Not built | 39 | 74 |
+| Conditional | 3 | 19 |
+| Accepted on a phone | 0 | 0 |
+
+**Pace:** 43 v2 features in the 16 days from 17 December to 1 January, 2.7 a day (2.4 on 26 December). 94 v2 features remain.
+
+| Milestone | Date of 26 Dec | At 2.7 a day | If the pace falls back to 2.4 |
+|---|---|---|---|
+| v2 final candidate | 1 Mar 2027 | 21 Feb 2027 | 27 Feb 2027 |
+| v10 | 11 May 2027 | 25 Apr 2027 | 9 May 2027 |
+
+Same assumptions as before: v2 adds 30% for harder work and 5 days for the final candidate; each of the 57 later features counts as three. Both are judgements. What is left in v2 is harder than what was finished (redesign, languages, automation, live updates), v3 waits for the owner's phone acceptance, and 19 conditional features have no date. **Earliest possible,** at 3.75 features a day without rework or waiting: 21 March 2027, two days later than said on 26 December, because little was finished from 28 to 30 December.
+
 ## Check of 31 Dec 2026, Build 391 (`c70723cf`): no row changed
 Builds 382 to 391 made released features safer (category changes, undo, sync status, larger buttons, reminders after a process end) but completed no further register row. "Undo across the app", "Failed-sync dashboard" and "Notification reliability and sound" stay partly built. The counts below hold for Build 391. The dates are recalculated on 2 January.
 
