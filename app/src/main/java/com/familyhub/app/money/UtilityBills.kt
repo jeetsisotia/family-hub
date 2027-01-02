@@ -18,13 +18,13 @@ object UtilityBills {
         val last: Bill get() = bills[0]
         val before: Bill get() = bills[1]
         /** More than the bill before, or less when negative. */
-        val change: Double get() = Math.round((last.amount - before.amount) * 100) / 100.0
+        val change: Double get() = (Ledger.paise(last.amount) - Ledger.paise(before.amount)) / 100.0
     }
 
     /** Billers with at least two payments, the latest payment first. Family and "Only me" entries are never put together. */
     fun billers(entries: Collection<Map<String, Any?>>, today: LocalDate, zone: ZoneId): List<Biller> {
         fun day(b: Bill) = Instant.ofEpochMilli(b.at).atZone(zone).toLocalDate()
-        fun sum(l: List<Bill>) = l.sumOf { Math.round(it.amount * 100) } / 100.0
+        fun sum(l: List<Bill>) = l.sumOf { Ledger.paise(it.amount) } / 100.0
         return entries.filter { Ledger.isSpend(it) && (it["category"] as? String)?.trim().equals(CATEGORY, true) }.mapNotNull { r ->
             val at = (r["dateMillis"] as? Number)?.toLong() ?: return@mapNotNull null
             val amount = Ledger.spendAmount(r).takeIf { it > 0 } ?: return@mapNotNull null
