@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.familyhub.app.core.security.AccountScope
 import com.familyhub.app.core.theme.GlassCard
@@ -68,7 +69,7 @@ internal fun ParkingCard(uid: String) {
         if (provider == null) { keep(null, null, null, "Location is turned off on this phone."); return }
         busy = true; message = null
         try {
-            LocationManagerCompat.getCurrentLocation(lm, provider, signal, context.mainExecutor) { p ->
+            LocationManagerCompat.getCurrentLocation(lm, provider, signal, ContextCompat.getMainExecutor(context)) { p ->
                 if (!signal.isCanceled) keep(p?.latitude, p?.longitude, p?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(), "The phone found no position here.")
             }
         } catch (_: SecurityException) { keep(null, null, null, "SARAH may not use the location.") }
