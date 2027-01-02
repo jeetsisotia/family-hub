@@ -2565,6 +2565,34 @@ def utility_bills(c):
         for i in ids: c.rest("DELETE", f"families/{FAMILY}/expenses/{i}")
 
 
+def parking(c):
+    """Where I parked: the phone's position with a note, kept over a restart of the app; with the location off the note alone is kept."""
+    import threading
+    clean = lambda: (adb("shell", "am", "force-stop", PKG), adb("shell", "run-as", PKG, "rm", "-f", "shared_prefs/parking.xml"))
+    stop = threading.Event()
+    def fixes():
+        while not stop.is_set(): adb("emu", "geo", "fix", "77.5946", "12.9716"); time.sleep(1)
+    clean(); adb("shell", "settings", "put", "secure", "location_mode", "3")
+    for p in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"): adb("shell", "pm", "grant", PKG, f"android.permission.{p}")
+    t = threading.Thread(target=fixes, daemon=True); t.start()
+    try:
+        c.launch("vehicles", extra=AUTH + LIVE_MODULES); c.fill("Level, pillar or landmark (optional)", "Level B2 pillar 14"); c.tap("I parked here", exact=True, wait=4)
+        wait_until(lambda: c.screen().find("Show on map"), 40, "no position was kept", c)
+        c.expect("Level B2 pillar 14"); c.expect("Position within about"); c.snap("parked")
+        kept = adb("shell", "run-as", PKG, "cat", "shared_prefs/parking.xml")
+        if "12.97" not in kept or "77.59" not in kept: raise Fail(f"not the position of the phone: {kept}")
+        adb("shell", "am", "force-stop", PKG); c.launch("vehicles", extra=AUTH + LIVE_MODULES); c.expect("Level B2 pillar 14"); c.expect("Show on map")
+        c.step("the position and the note are kept, also after the app was closed")
+        c.tap("I found it, forget it", exact=True, wait=2); c.expect("I parked here")
+        if "12.97" in adb("shell", "run-as", PKG, "cat", "shared_prefs/parking.xml"): raise Fail("the position is still on the phone")
+        adb("shell", "settings", "put", "secure", "location_mode", "0"); time.sleep(1)
+        c.tap("I parked here", exact=True, wait=3); c.expect("Write the level or a landmark"); c.snap("location off")
+        c.fill("Level, pillar or landmark (optional)", "near gate 3"); c.tap("I parked here", exact=True, wait=3); c.expect("near gate 3"); c.expect("only your note")
+        c.step("forgotten on request; without a location the note alone is kept, and it is said")
+    finally:
+        stop.set(); t.join(5); adb("shell", "settings", "put", "secure", "location_mode", "3"); clean()
+
+
 def repeat_edit(c):
     """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
     import datetime
@@ -3657,6 +3685,7 @@ FIXTURES = [
     ("fixture_tick_lists", "Daily life", tick_lists),
     ("fixture_journal", "Daily life", journal),
     ("fixture_utility_bills", "Money", utility_bills),
+    ("fixture_parking", "Daily life", parking),
     ("fixture_bmi_history", "Health", bmi_history),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),

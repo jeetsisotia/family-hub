@@ -185,6 +185,8 @@ jobs:
           run "The own journal stays private (JournalTest)" $W/journal.jar
           (kotlinc $A/money/UtilityBills.kt $A/money/RecurringFinder.kt $A/money/Ledger.kt tools/family-test/UtilityBillsTest.kt -include-runtime -d $W/utility.jar 2>&1 | grep -v warning || true)
           run "Utility bills beside earlier ones (UtilityBillsTest)" $W/utility.jar
+          (kotlinc $A/family/Parking.kt tools/family-test/ParkingTest.kt -include-runtime -d $W/parking.jar 2>&1 | grep -v warning || true)
+          run "Where I parked (ParkingTest)" $W/parking.jar
           (kotlinc $A/family/FuelLog.kt $A/family/Phase2Logic.kt tools/family-test/FuelLogTest.kt -include-runtime -d $W/fuel.jar 2>&1 | grep -v warning || true)
           run "Fuel, mileage and running cost (FuelLogTest)" $W/fuel.jar
           (kotlinc $A/core/platform/RecordTemplates.kt tools/family-test/RecordTemplatesTest.kt -include-runtime -d $W/templates.jar 2>&1 | grep -v warning || true)
