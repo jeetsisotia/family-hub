@@ -2742,7 +2742,7 @@ def saved_articles(c):
         c.tap("Save for later", exact=True, wait=3); c.step("shown as clean text and kept")
         srv.shutdown(); srv.server_close()
         c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); menu("Saved articles"); c.expect("QA article", wait=5); c.tap("QA article", exact=True, wait=2)
-        c.expect("QA paragraph 1.", wait=5); c.expect("kept on this phone", wait=3); clean(c.snap("offline")); c.step("read after a restart with the site gone")
+        c.expect("QA paragraph 1.", wait=5); c.expect("kept on this phone", wait=3); clean(c.snap("offline")); c.expect("Open the page", wait=3); print(thumb("article_reader"), flush=True); c.step("read after a restart with the site gone")
         c.tap("Mark as read", exact=True, wait=2); c.expect("10.0.2.2 · read", wait=5); c.tap("QA article", exact=True, wait=2)
         c.tap("Remove", exact=True, wait=1); c.tap("Tap again to remove it", exact=True, wait=2); c.expect("Nothing yet.", wait=5); c.step("removed after a second tap")
         srv = http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()

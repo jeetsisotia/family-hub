@@ -50,8 +50,9 @@ fun articleFrom(raw: String?, now: Long): Articles.Article? = runCatching {
 @Composable
 fun ArticleReader(a: Articles.Article, saved: Boolean, onSave: (() -> Unit)?, onRead: ((Boolean) -> Unit)?, onRemove: (() -> Unit)?, onOpenPage: (() -> Unit)?, onClose: () -> Unit) {
     var removing by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // The theme's ordinary surface is see-through; a page to read needs the solid page colour.
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     TextButton(onClick = onClose) { Text("Close") }
