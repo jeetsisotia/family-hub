@@ -2649,6 +2649,39 @@ def fuel_log(c):
         c.rest("DELETE", path)
 
 
+def record_templates(c):
+    """A filled-in form is kept as a template, fills the next one after a restart, stays Only me, and can be undone and removed."""
+    mine = lambda scope=None: [d for d in c.db("items", scope) if d.get("type") == "chore" and str(d.get("title", "")).startswith("QA maid")]
+    def new():
+        c.launch("chores", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
+    try:
+        new(); c.tap("Only me", wait=1); c.fill("Chore", "QA maid"); c.fill("Notes", "Kitchen first")
+        c.tap_scrolling("Keep as a template", wait=1); c.tap_scrolling("Keep template", wait=1); c.expect("Template kept.", wait=5); c.snap("kept")
+        c.tap("Cancel", exact=True, wait=1)
+        if mine():
+            raise Fail("keeping a template saved an entry")
+        c.step("kept without saving an entry")
+        new(); c.expect("Start from a template", wait=5); c.tap("QA maid", exact=True, wait=1); c.expect("Filled in. Check the date", wait=5)
+        c.tap("Undo template", exact=True, wait=1); c.expect("Filled in. Check the date", present=False, wait=5)
+        c.tap("Save", exact=True, wait=2); c.expect("Chore is required", wait=5); c.step("undo empties the form again")
+        new(); c.tap("QA maid", exact=True, wait=1); c.snap("filled"); c.tap("Save", exact=True, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the entry from the template was not saved exactly once", c)
+        d = mine("private")
+        if len(d) != 1 or d[0].get("notes") != "Kitchen first":
+            raise Fail(f"the template lost something, or the entry is not Only me: {mine()}")
+        c.step("saved from the template, still Only me")
+        new(); c.tap("QA maid", exact=True, wait=1); c.tap("Remove template", exact=True, wait=1); c.tap("Tap again to remove it", exact=True, wait=1)
+        c.expect("Start from a template", present=False, wait=5); new(); c.expect("Start from a template", present=False, wait=5)
+        c.step("removed after a second tap, also after a restart")
+        c.launch("form:medicines", extra=AUTH); s, hits = c.find_scrolling("Keep as a template", swipes=8)
+        if hits:
+            raise Fail("medicines offer a template", s)
+        c.step("medicines never offer one")
+    finally:
+        for d in mine():
+            c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}")
+
+
 def focus_timer(c):
     """A focus stretch rings with the app closed, counts once, and pausing holds the time."""
     import datetime
@@ -3554,6 +3587,7 @@ FIXTURES = [
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_fuel_log", "Life", fuel_log),
+    ("fixture_record_templates", "Life", record_templates),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
