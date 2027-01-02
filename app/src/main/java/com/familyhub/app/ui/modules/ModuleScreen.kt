@@ -604,6 +604,7 @@ fun ModuleScreen(
                         },
                         onToggle = { checked -> if (mayChange(rec)) toggle(rec, checked) else error = VIEW_ONLY_TEXT },
                         onDelete = { toDelete = rec },
+                        onTickList = if (!mayChange(rec)) null else ({ key, change -> repo.changeTickList(familyId, uid, def.collection, rec, key, change) }),
                         onCall = { phone ->
                             try {
                                 context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
@@ -817,6 +818,8 @@ private fun RecordCard(
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    /** Changes one line of the list kept in that field; null when the person may only look. */
+    onTickList: (suspend (String, com.familyhub.app.family.TickList.Change) -> Unit)? = null,
     onCall: (String) -> Unit
 ) {
     val doneKey = def.doneKey
@@ -877,6 +880,9 @@ private fun RecordCard(
                     )
                 }
                 DateLines(def, rec, done)
+                val title = rec.str(def.titleKey)
+                if (def.route == "travel") TickListLine("packing list", "Packing for $title", rec.str("packingNotes"), "packingNotes", onTickList)
+                if (def.route == "household") TickListLine("steps", "Steps of $title", rec.str("steps"), "steps", onTickList)
             }
             Column(horizontalAlignment = Alignment.End) {
                 if (amount != null) {

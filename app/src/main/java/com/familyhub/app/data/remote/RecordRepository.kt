@@ -877,6 +877,27 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    /**
+     * One line of a tick list kept as text in [key]. A family list is changed on the server's latest text, so two people ticking at once are
+     * both counted; that needs a connection. An "Only me" list has one writer and is also changed offline.
+     */
+    suspend fun changeTickList(familyId: String, uid: String, collection: String, rec: Rec, key: String, change: com.familyhub.app.family.TickList.Change) {
+        val id = rec["id"] as? String ?: error("This entry has no id.")
+        val private = rec[PRIVATE_FLAG] == true
+        val ref = target(familyId, uid, collection, private).document(id)
+        fun changed(current: Map<String, Any?>?): Map<String, Any?> {
+            check(current != null && current["isDeleted"] != true) { "This entry was deleted." }
+            val text = checkNotNull(com.familyhub.app.family.TickList.apply(current[key] as? String ?: "", change)) {
+                if (change is com.familyhub.app.family.TickList.Add) "This list is full." else "Someone has removed this line."
+            }
+            return mapOf(key to text, "updatedAt" to System.currentTimeMillis())
+        }
+        if (!private) { firestore.runTransaction { tx -> tx.update(ref, changed(tx.get(ref).data)); null }.await(); return }
+        val write = ref.update(changed(ref.get().await().data))
+        // Offline the change is kept on the phone and sent later, so there is no answer to wait for.
+        kotlinx.coroutines.withTimeoutOrNull(3_000) { write.await() }
+    }
+
     suspend fun setPostingStatus(familyId: String, uid: String, entry: Rec, status: Ledger.PostingStatus) {
         val auth = FirebaseAuth.getInstance()
         val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change posting status." }
