@@ -34,10 +34,10 @@ object Journal {
     }
 
     /** The whole record. Every field is written, so an edit also clears what was taken out. */
-    fun fields(e: Entry): Map<String, Any?> = mapOf("type" to "note", "category" to CATEGORY, "title" to title(e), AT to e.at, MOOD to e.mood, "notes" to e.text.trim(), "visibility" to "Only me")
+    fun fields(e: Entry, zone: ZoneId): Map<String, Any?> = mapOf("type" to "note", "category" to CATEGORY, "title" to "${Instant.ofEpochMilli(e.at).atZone(zone).toLocalDate()}: ${start(e)}", AT to e.at, MOOD to e.mood, "notes" to e.text.trim(), "visibility" to "Only me")
 
-    /** The first words, for the lists of older versions and the browser. */
-    fun title(e: Entry): String = (e.text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "Mood: ${e.mood}").let { if (it.length <= 60) it else it.take(59).trimEnd() + "…" }
+    /** The first words. In the title of the record, for older versions and the browser, the day stands before them, so two days are never taken for duplicates. */
+    fun start(e: Entry): String = (e.text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "Mood: ${e.mood}").let { if (it.length <= 60) it else it.take(59).trimEnd() + "…" }
 
     fun search(entries: List<Entry>, typed: String): List<Entry> {
         val words = typed.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }

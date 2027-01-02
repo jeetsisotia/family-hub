@@ -88,7 +88,8 @@ object AppCommands {
             }
             "items" -> {
                 val type = r.str("type")
-                if (type in PRIVATE_TYPES) return null
+                // Two journal entries that begin alike are two days, never duplicates.
+                if (type in PRIVATE_TYPES || com.familyhub.app.family.Journal.isJournal(r)) return null
                 val t = norm(r.str("title")).ifBlank { return null }
                 "$type|$t|${firstDate(r)}|${r.num("amountInr") ?: r.num("amount") ?: ""}"
             }

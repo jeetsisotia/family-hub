@@ -77,7 +77,7 @@ internal fun JournalCard(repo: RecordRepository, familyId: String, uid: String, 
             past.firstOrNull()?.let { (years, e) ->
                 Column(Modifier.fillMaxWidth().clickable { draft = e }) {
                     Text(if (years == 1) "A year ago today" else "$years years ago today", style = MaterialTheme.typography.labelMedium)
-                    Text(Journal.title(e), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(Journal.start(e), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -129,7 +129,7 @@ internal fun JournalCard(repo: RecordRepository, familyId: String, uid: String, 
             },
             confirmButton = { TextButton(enabled = !saving && problem == null, onClick = {
                 val now = System.currentTimeMillis()
-                val data = Journal.fields(e) + mapOf("updatedAt" to now) + if (old == null) mapOf("createdAt" to now, "createdByUid" to uid, "isDeleted" to false) else emptyMap()
+                val data = Journal.fields(e, zone) + mapOf("updatedAt" to now) + if (old == null) mapOf("createdAt" to now, "createdByUid" to uid, "isDeleted" to false) else emptyMap()
                 // The id is made when the entry is started, so saving twice writes one entry.
                 write("Saved, only for you") { repo.saveScoped(familyId, uid, "items", old, data, private = true, newId = e.id) }
             }) { Text("Save") } },
