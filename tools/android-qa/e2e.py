@@ -2673,7 +2673,7 @@ def record_templates(c):
         new(); c.tap("QA maid", exact=True, wait=1); c.tap("Remove template", exact=True, wait=1); c.tap("Tap again to remove it", exact=True, wait=1)
         c.expect("Start from a template", present=False, wait=5); new(); c.expect("Start from a template", present=False, wait=5)
         c.step("removed after a second tap, also after a restart")
-        c.launch("form:medicines", extra=AUTH); s, hits = c.find_scrolling("Keep as a template", swipes=8)
+        c.launch("form:medicines", extra=AUTH); c.expect("Add to Medicines", wait=8); s, hits = c.find_scrolling("Keep as a template", swipes=8)
         if hits:
             raise Fail("medicines offer a template", s)
         c.step("medicines never offer one")

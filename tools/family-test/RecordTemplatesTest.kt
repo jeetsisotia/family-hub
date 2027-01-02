@@ -15,6 +15,7 @@ fun main() {
     for (r in listOf("medicines", "vitals", "health", "transactions", "card_list", "home_vault", "documents", "emergency", "period", "loans"))
         check("never for $r", !T.allowed(r) && T.refusal(r, "x", v, emptyList()) != null)
     check("refuses codes in notes", T.refusal("notes", "Router", mapOf("title" to "Wifi", "category" to "Wifi or codes"), emptyList()) != null)
+    check("refuses a journal entry", T.refusal("notes", "Day", mapOf("title" to "Day", "category" to "Journal"), emptyList()) != null)
     check("an ordinary note is fine", T.refusal("notes", "Recipe", mapOf("title" to "Dal", "category" to "Recipe"), emptyList()) == null)
     check("needs a name", T.refusal("chores", " ", v, emptyList()) != null)
     check("needs content", T.refusal("chores", "A", emptyMap(), emptyList()) != null)

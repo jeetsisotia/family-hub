@@ -17,6 +17,7 @@ object RecordTemplates {
     private val ROUTES = setOf("household", "shopping", "travel", "maintenance", "notes", "meals", "chores", "birthdays",
         "pets", "school", "reminders", "habits", "workouts")
     private const val CODES = "Wifi or codes"
+    private const val JOURNAL = "Journal"
 
     fun allowed(route: String) = route in ROUTES
 
@@ -40,6 +41,7 @@ object RecordTemplates {
         !allowed(route) -> "Templates are not available here."
         name.isBlank() -> "Give the template a name."
         route == "notes" && values["category"] == CODES -> "Passwords and codes are not kept as a template."
+        route == "notes" && values["category"] == JOURNAL -> "Journal entries are not kept as a template."
         values.isEmpty() -> "Fill in something first."
         all.any { it.route == route && it.name.equals(name.trim(), ignoreCase = true) } -> "You already have a template with this name."
         all.count { it.route == route } >= MAX_PER_LIST -> "You have $MAX_PER_LIST templates here. Remove one first."
