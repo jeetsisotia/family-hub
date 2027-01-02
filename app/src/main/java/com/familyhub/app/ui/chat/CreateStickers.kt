@@ -105,8 +105,8 @@ internal fun StickerPage(uid: String, onCreate: (Create) -> Unit, onSend: (ChatP
 /** The full-screen page where one is made. [onSend] also closes it. */
 @Composable
 internal fun CreateSticker(uid: String, what: Create, onSend: (ChatPick.Picked) -> Unit, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") }

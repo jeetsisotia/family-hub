@@ -2550,6 +2550,49 @@ def journal(c):
         wipe(); [c.rest("DELETE", f"users/{UID}/deleted/{x['_id']}") for x in c.db_path(f"users/{UID}/deleted") if "journal_" in x["_id"]]
 
 
+def utility_bills(c):
+    """Two payments to one biller: the last one beside the one before, and the list of all of them. Nothing is written."""
+    now = int(time.time() * 1000); day = 86_400_000; ids = {"qa_util_a": (1, 1840.5), "qa_util_b": (32, 1500.25)}
+    try:
+        for i, (back, inr) in ids.items():
+            if c.rest("PATCH", f"families/{FAMILY}/expenses/{i}", {"type": "BILL", "title": "QAPOWER", "category": "Utilities", "amountInr": inr, "isPaid": True, "dateMillis": now - back * day,
+                                                                   "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now}) != 200:
+                raise Fail("harness: could not seed the bills")
+        c.launch("recurring", extra=AUTH + LIVE_MODULES); c.expect("Utility bills"); c.expect("₹340.25 more than the one before"); c.snap("utility bills")
+        c.tap("QAPOWER", exact=True, wait=2); c.expect("Last 12 months: ₹3,340.75"); c.snap("one biller")
+        c.step("the last bill beside the one before, and the sum of the year")
+    finally:
+        for i in ids: c.rest("DELETE", f"families/{FAMILY}/expenses/{i}")
+
+
+def parking(c):
+    """Where I parked: the phone's position with a note, kept over a restart of the app; with the location off the note alone is kept."""
+    import threading
+    clean = lambda: (adb("shell", "am", "force-stop", PKG), adb("shell", "run-as", PKG, "rm", "-f", "shared_prefs/parking.xml"))
+    stop = threading.Event()
+    def fixes():
+        while not stop.is_set(): adb("emu", "geo", "fix", "77.5946", "12.9716"); time.sleep(1)
+    clean(); adb("shell", "settings", "put", "secure", "location_mode", "3")
+    for p in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"): adb("shell", "pm", "grant", PKG, f"android.permission.{p}")
+    t = threading.Thread(target=fixes, daemon=True); t.start()
+    try:
+        c.launch("vehicles", extra=AUTH + LIVE_MODULES); c.fill("Level, pillar or landmark (optional)", "Level B2 pillar 14"); c.tap("I parked here", exact=True, wait=4)
+        wait_until(lambda: c.screen().find("Show on map"), 40, "no position was kept", c)
+        c.expect("Level B2 pillar 14"); c.expect("Position within about"); c.snap("parked")
+        kept = adb("shell", "run-as", PKG, "cat", "shared_prefs/parking.xml")
+        if "12.97" not in kept or "77.59" not in kept: raise Fail(f"not the position of the phone: {kept}")
+        adb("shell", "am", "force-stop", PKG); c.launch("vehicles", extra=AUTH + LIVE_MODULES); c.expect("Level B2 pillar 14"); c.expect("Show on map")
+        c.step("the position and the note are kept, also after the app was closed")
+        c.tap("I found it, forget it", exact=True, wait=2); c.expect("I parked here")
+        if "12.97" in adb("shell", "run-as", PKG, "cat", "shared_prefs/parking.xml"): raise Fail("the position is still on the phone")
+        adb("shell", "settings", "put", "secure", "location_mode", "0"); time.sleep(1)
+        c.tap("I parked here", exact=True, wait=3); c.expect("Write the level or a landmark"); c.snap("location off")
+        c.fill("Level, pillar or landmark (optional)", "near gate 3"); c.tap("I parked here", exact=True, wait=3); c.expect("near gate 3"); c.expect("only your note")
+        c.step("forgotten on request; without a location the note alone is kept, and it is said")
+    finally:
+        stop.set(); t.join(5); adb("shell", "settings", "put", "secure", "location_mode", "3"); clean()
+
+
 def repeat_edit(c):
     """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
     import datetime
@@ -2703,6 +2746,71 @@ def fuel_log(c):
         wait_until(lambda: list(fuel()) == ["first"], 20, "the entry was not removed", c); c.step("removed after a second tap")
     finally:
         c.rest("DELETE", path)
+
+
+def saved_articles(c):
+    """A page is shown as clean text, kept, and still opens after a restart without a connection; a private tab offers no saving."""
+    import http.server, threading
+    body = "".join(f"<p>QA paragraph {i}. This sentence is here so that the page has enough words to be worth reading.</p>" for i in range(6))
+    page = f"<html><head><title>QA article</title></head><body><nav><ul><li>QA menu link</li></ul></nav><article><h1>QA article</h1>{body}<form><p>QA form text</p><input value='QA typed'></form></article><footer><p>QA footer</p></footer></body></html>".encode()
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers()
+            self.wfile.write(page if self.path == "/a" else b"<html><title>Short</title><body><p>Hi</p></body></html>")
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    def go(path):
+        url = f"http://10.0.2.2:8123/{path}"
+        for _ in range(1):      # no second try: the address field once ignored typing after the first address
+            time.sleep(4); s = c.screen(); box = [n for n in s.nodes if n["cls"] == "EditText"]
+            if not box:
+                raise Fail("no address field", s)
+            x, y = s.center(box[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(1)
+            adb("shell", "input", "keyevent", "KEYCODE_MOVE_END"); adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 90)); time.sleep(0.5)
+            adb("shell", "input", "text", url); time.sleep(1)
+            if any(n["cls"] == "EditText" and n["text"] == url for n in c.screen().nodes):
+                break
+        else:
+            raise Fail("harness: the address could not be typed", c.screen())
+        # Opening an address closes the keyboard by itself. No Back key here: with the keyboard already gone it would leave the page.
+        adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
+        wait_until(lambda: not c.keyboard_up(), 10, "the keyboard stays open after an address was opened", c)
+        text = "QA paragraph 0." if path == "a" else "Hi"
+        wait_until(lambda: any(n["cls"] == "EditText" and n["text"] == f"10.0.2.2:8123/{path}" for n in c.screen().nodes) and c.screen().has(text), 20, f"the page /{path} did not open", c)
+    def menu(item, wait=3):
+        c.tap("Browser menu", exact=True, wait=1); c.tap_scrolling(item, wait=wait)
+    def clean(s):
+        for t in ("QA menu link", "QA form text", "QA typed", "QA footer"):
+            if s.has(t):
+                raise Fail(f"'{t}' is not part of the article", s)
+    # The emulator's old WebView cannot wipe an earlier account's web data, so the app rightly keeps the browser shut for a "new" account.
+    # This emulator never had another one: after the first sign-in the test person is noted as the owner, as on a phone in daily use.
+    import hashlib
+    c.launch("browser", extra=AUTH); adb("shell", "am", "force-stop", PKG)
+    mark = f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"sha256_uid\">{hashlib.sha256(UID.encode()).hexdigest()}</string></map>"
+    adb("shell", f"run-as {PKG} sh -c 'echo {base64.b64encode(mark.encode()).decode()} | base64 -d > shared_prefs/browser_session_owner.xml'")
+    try:
+        c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); go("a"); menu("Reader view"); c.expect("QA paragraph 1.", wait=8); clean(c.snap("reader"))
+        c.tap("Save for later", exact=True, wait=3); c.step("shown as clean text and kept")
+        srv.shutdown(); srv.server_close()
+        c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); menu("Saved articles"); c.expect("QA article", wait=5); c.tap("QA article", exact=True, wait=2)
+        c.expect("QA paragraph 1.", wait=5); c.expect("kept on this phone", wait=3); clean(c.snap("offline")); c.expect("Open the page", wait=3); print(thumb("article_reader"), flush=True); c.step("read after a restart with the site gone")
+        c.tap("Mark as read", exact=True, wait=2); c.expect("10.0.2.2 · read", wait=5); c.tap("QA article", exact=True, wait=2)
+        c.tap("Remove", exact=True, wait=1); c.tap("Tap again to remove it", exact=True, wait=2); c.expect("Nothing yet.", wait=5); c.step("removed after a second tap")
+        srv = http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); go("a"); go("b"); menu("Save to read later"); menu("Saved articles"); c.expect("Nothing yet.", wait=5); c.step("a page without text is not kept")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1); menu("New private tab"); go("a"); c.tap("Browser menu", exact=True, wait=1); s, hits = c.find_scrolling("Save to read later", swipes=3)
+        if hits:
+            raise Fail("a private tab offers to save", s)
+        s = c.screen()
+        if not s.find("Reader view"):
+            adb("shell", "input", "swipe", "800", "700", "800", "1500", "400"); time.sleep(1)
+        c.tap("Reader view", exact=True, wait=3); s = c.expect("QA paragraph 1.", wait=5)
+        if s.has("Save for later"):
+            raise Fail("the reader of a private tab offers to save", s)
+        c.step("a private tab can be read but not kept")
+    finally:
+        srv.shutdown(); srv.server_close()
 
 
 def record_templates(c):
@@ -3213,6 +3321,30 @@ def sleep_times(c):
         set_zone(had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
 
 
+def add_sleep(c):
+    """Sleep entered by hand for yesterday, without step counting or a watch: kept on the phone only, shown, and removed again."""
+    name = f"shared_prefs/phone_sleep_{UID}.xml"; kept = lambda: adb("shell", "run-as", PKG, "cat", name)
+    adb("shell", "am", "force-stop", PKG); before = kept(); adb("shell", "run-as", PKG, "rm", "-f", name)
+    rows = len(c.db("items"))
+    try:
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Add sleep", swipes=25, wait=2); c.tap("Day before", exact=True, wait=1)
+        c.expect("Fell asleep: 23:00"); c.expect("Woke up: 07:00"); c.expect("8 h"); c.snap("add sleep"); c.tap("Save", exact=True, wait=2)
+        if "own" not in kept() or len(c.db("items")) != rows: raise Fail(f"not kept on the phone only: {kept()}")
+        c.tap_scrolling("Show the days", swipes=4, wait=2); s, hits = c.find_scrolling(r".*23:00 to 07:00, entered by you", swipes=4)
+        if not hits: raise Fail("the entered sleep is not in the list", s)
+        # The line below the list may still lie under the edge of the screen.
+        s, hits = c.find_scrolling(r".*1 entered by you\. Recorded on 1 of 14 days\.", swipes=3)
+        if not hits: raise Fail("the card does not say where the sleep comes from", s)
+        c.snap("sleep entered"); c.step("entered for yesterday and shown as entered by the person")
+        c.tap(next(n["text"] for n in s.nodes if "entered by you" in (n["text"] or "") and "23:00" in n["text"]), exact=True, wait=2); c.expect("Change sleep"); c.tap("Remove this sleep", exact=True, wait=2)
+        if "own" in kept(): raise Fail("the removed sleep is still kept")
+        c.expect("No sleep with times yet."); c.step("opened from the list and removed")
+    finally:
+        adb("shell", "am", "force-stop", PKG)
+        if before.lstrip().startswith("<?xml"): adb("shell", f"echo {base64.b64encode(before.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'cat > {name}'")
+        else: adb("shell", "run-as", PKG, "rm", "-f", name)
+
+
 def phone_sleep(c):
     """Sleep from phone use: asked about and not saved by itself, saved after Yes, only on the phone; real unlocking is noted."""
     import datetime, zoneinfo
@@ -3641,11 +3773,14 @@ FIXTURES = [
     ("fixture_meal_again", "Health", meal_again),
     ("fixture_tick_lists", "Daily life", tick_lists),
     ("fixture_journal", "Daily life", journal),
+    ("fixture_utility_bills", "Money", utility_bills),
+    ("fixture_parking", "Daily life", parking),
     ("fixture_bmi_history", "Health", bmi_history),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_fuel_log", "Life", fuel_log),
     ("fixture_record_templates", "Life", record_templates),
+    ("fixture_saved_articles", "Life", saved_articles),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
@@ -3656,6 +3791,7 @@ FIXTURES = [
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_sleep_times", "Health", sleep_times),
     ("fixture_phone_sleep", "Health", phone_sleep),
+    ("fixture_add_sleep", "Health", add_sleep),
     ("fixture_drinks", "Health", drinks),
     ("fixture_emoji_keyboard", "Family", emoji_keyboard),
     ("fixture_achievements", "Health", achievements),

@@ -90,9 +90,11 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
     // Sleep last night, heart rate, weight and BMI.
     val sleepChanges by PhoneSleepStore.changes.collectAsState()
     val phoneSleep = remember(env.uid, now, sleepChanges) { PhoneSleepStore.minutes(context, env.uid, dayKey(now)) }
+    val enteredSleep = remember(env.uid, now, sleepChanges) { PhoneSleepStore.entered(context, env.uid, dayKey(now)) }
     val typedSleep = OwnReadings.latest(items, OwnReadings.Kind.SLEEP_HOURS, now, now - 2 * DAY_MS)
     // What was typed in today comes before the estimate, and the estimate of today before what was typed in yesterday.
-    val sleep: Reading? = today.sleepMin?.let { Reading("${it / 60}h ${it % 60}m", "Health Connect") }
+    val sleep: Reading? = enteredSleep?.let { Reading("${it / 60}h ${it % 60}m", "entered by you") }
+        ?: today.sleepMin?.let { Reading("${it / 60}h ${it % 60}m", "Health Connect") }
         ?: phoneSleep?.takeIf { typedSleep == null || dayKey(typedSleep.atMillis) != dayKey(now) }?.let { Reading("${it / 60}h ${it % 60}m", "from phone use") }
         ?: typedSleep?.let { Reading("%.1f h".format(it.number), logged(it.atMillis, now)) }
     val heart: Reading? = (today.restingHr ?: today.avgHr)?.let { Reading("$it bpm", if (today.restingHr != null) "resting" else "average") }
@@ -226,7 +228,7 @@ fun HealthTrends(env: AppEnv, records: List<Rec>, stepGoal: Int, now: Long, revi
                     else -> day.dayOfMonth.takeIf { it == 1 || it % 5 == 0 }?.toString().orEmpty()
                 }
                 val value = when (metric) {
-                    "Sleep" -> (HealthConnectSync.day(context, dayKey(time), uid).sleepMin ?: PhoneSleepStore.minutes(context, uid, dayKey(time)))?.div(60.0)
+                    "Sleep" -> PhoneSleepStore.best(context, uid, dayKey(time), HealthConnectSync.day(context, dayKey(time), uid).sleepMin)?.div(60.0)
                     "Calories" -> HealthConnectSync.day(context, dayKey(time), uid).activeKcal
                     else -> recorded?.toDouble()
                 }

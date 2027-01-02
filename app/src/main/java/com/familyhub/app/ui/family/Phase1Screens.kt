@@ -228,6 +228,7 @@ fun RecurringScreen(env: AppEnv) {
                 Text("Review payments with similar amounts and regular dates. Save a subscription or weekly reminder in the same space.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            item { com.familyhub.app.ui.money.UtilityBillsCard(env.data["expenses"].orEmpty()) }
             if (suggestions.isEmpty()) item {
                 EmptyState(Icons.Outlined.EventRepeat, "No new recurring payments found",
                     "Suggestions need at least 3 monthly, 4 weekly or 2 yearly payments to the same payee. Ones you already track or dismissed are left out.",

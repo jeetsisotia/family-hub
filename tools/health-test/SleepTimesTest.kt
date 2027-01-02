@@ -20,6 +20,8 @@ fun main() {
     check("two nights are listed, not summed up", SleepTimes.summary(two).let { it.nights.map { x -> x.date } == listOf(d, d.minusDays(1)) && it.start == null && it.end == null })
     check("three are", SleepTimes.summary(two + Night(d.minusDays(2), 10, 420)).let { it.start == SleepTimes.Times(1390, 1380, 10) && it.end == SleepTimes.Times(410, 400, 420) })
     check("an impossible time is left out", SleepTimes.summary(two + Night(d.minusDays(2), 1440, 420)).nights.size == 2)
+    check("what the person entered wins over a watch; other days stay", SleepTimes.joined(listOf(Night(d, 1390, 410), Night(d.minusDays(1), 1380, 400)), listOf(Night(d, 1, 480, own = true), Night(d.minusDays(1), 5, 6, true), Night(d.minusDays(2), 7, 8, true)))
+        .sortedByDescending { it.date } == listOf(Night(d, 1, 480, own = true), Night(d.minusDays(1), 1380, 400), Night(d.minusDays(2), 7, 8, true)))
     check("a watch wins over phone use", SleepTimes.joined(listOf(Night(d, 1390, 410)), listOf(Night(d, 1, 2, true), Night(d.minusDays(1), 1380, 400, true))) == listOf(Night(d, 1390, 410), Night(d.minusDays(1), 1380, 400, true)))
     check("words", SleepTimes.clock(5) == "00:05" && SleepTimes.clock(1430) == "23:50" && SleepTimes.length(40) == "40 min" && SleepTimes.length(60) == "1 h" && SleepTimes.length(95) == "1 h 35 min")
     println("SleepTimes: $n checks, $bad failures"); if (bad > 0) kotlin.system.exitProcess(1); println("ALL PASSED")
