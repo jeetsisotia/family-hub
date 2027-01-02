@@ -61,11 +61,16 @@ fun ArticleReader(a: Articles.Article, saved: Boolean, onSave: (() -> Unit)?, on
                     if (onRead != null) TextButton(onClick = { onRead(!a.head.read) }) { Text(if (a.head.read) "Mark as unread" else "Mark as read") }
                 }
                 SelectionContainer(Modifier.weight(1f)) {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         item {
                             Text(a.head.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                             Text("${WebUrlPolicy.host(a.head.url)} · about ${Articles.minutes(a)} min" + if (saved) " · kept on this phone" else "",
                                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                            // Not at the lower edge: on some Android versions a full-screen window is shorter than its content is told.
+                            if (onOpenPage != null || onRemove != null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                if (onOpenPage != null) TextButton(onClick = onOpenPage, contentPadding = PaddingValues(0.dp)) { Text("Open the page") }
+                                if (onRemove != null) TextButton(onClick = { if (removing) onRemove() else removing = true }, contentPadding = PaddingValues(0.dp)) { Text(if (removing) "Tap again to remove it" else "Remove") }
+                            }
                         }
                         items(a.parts) { p ->
                             if (p.heading) Text(p.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -73,11 +78,6 @@ fun ArticleReader(a: Articles.Article, saved: Boolean, onSave: (() -> Unit)?, on
                         }
                         item { Text("Text only. Pictures, tables and videos are on the page itself.", style = MaterialTheme.typography.bodySmall) }
                     }
-                }
-                if (onOpenPage != null || onRemove != null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                    if (onOpenPage != null) TextButton(onClick = onOpenPage) { Text("Open the page") }
-                    Spacer(Modifier.weight(1f))
-                    if (onRemove != null) TextButton(onClick = { if (removing) onRemove() else removing = true }) { Text(if (removing) "Tap again to remove it" else "Remove") }
                 }
             }
         }
