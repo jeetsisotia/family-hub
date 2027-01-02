@@ -2717,12 +2717,19 @@ def saved_articles(c):
         def log_message(self, *a): pass
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()
     def go(path):
-        s = c.screen(); box = [n for n in s.nodes if n["cls"] == "EditText"]
-        if not box:
-            raise Fail("no address field", s)
-        x, y = s.center(box[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(1)
-        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END"); adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 90)); time.sleep(0.5)
-        adb("shell", "input", "text", f"http://10.0.2.2:8123/{path}"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
+        url = f"http://10.0.2.2:8123/{path}"
+        for attempt in range(3):      # a page that is still loading may take the field away while it is typed in
+            time.sleep(4); s = c.screen(); box = [n for n in s.nodes if n["cls"] == "EditText"]
+            if not box:
+                raise Fail("no address field", s)
+            x, y = s.center(box[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(1)
+            adb("shell", "input", "keyevent", "KEYCODE_MOVE_END"); adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 90)); time.sleep(0.5)
+            adb("shell", "input", "text", url); time.sleep(1)
+            if any(n["cls"] == "EditText" and n["text"] == url for n in c.screen().nodes):
+                break
+        else:
+            raise Fail("harness: the address could not be typed", c.screen())
+        adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
         if c.keyboard_up():
             adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
     def menu(item, wait=3):
